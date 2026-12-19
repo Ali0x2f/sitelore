@@ -1,0 +1,23 @@
+{
+  "manifest_version": 2,
+  "name": "Sitelore",
+  "version": "0.1.0",
+  "description": "Map every request, API endpoint and JSON on a website into a local AI-powered knowledge base, and uncover hidden endpoints, fields and feeds.",
+  "homepage_url": "https://github.com/Ali0x2f/sitelore",
+  "browser_specific_settings": {
+    "gecko": { "id": "sitelore@ali0x2f", "strict_min_version": "115.0" }
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "storage",
+    "unlimitedStorage",
+    "tabs",
+    "<all_urls>"
+  ],
+  "background": { "page": "background/background.html" },
+  "browser_action": {
+    "default_title": "Sitelore",
+    "default_popup": "popup/popup.html"
+  }
+}
