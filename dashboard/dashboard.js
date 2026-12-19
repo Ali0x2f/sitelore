@@ -2,6 +2,7 @@ import { send, h, timeAgo } from '../ui/api.js';
 import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate } from '../lib/util.js';
 import { markdownReport } from '../lib/report.js';
+import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
@@ -60,6 +61,9 @@ const views = {
       card('Requests', h('div', { class: 'big' }, s.requestCount)),
       card('Endpoints', h('div', { class: 'big' }, state.endpoints.length), h('div', { class: 'muted' }, `${interesting.length} API-like`)),
       card('Hosts', h('div', { class: 'big' }, hosts.length), h('div', { class: 'muted' }, `${third.length} third-party`)),
+      h('div', { class: 'card click', onclick: () => { state.tab = 'sketchy'; renderView(); } }, h('h3', {}, 'Sketchiness'),
+        s.sketchyScore ? [h('div', { class: `big lvl-${s.sketchyScore.level}` }, `${s.sketchyScore.score}/100`), h('div', { class: 'muted' }, `${LEVEL_LABEL[s.sketchyScore.level]} · ${s.sketchyScore.count} signals`)]
+          : h('div', { class: 'muted' }, 'Not checked yet')),
       card('AI tokens used', h('div', { class: 'big' }, ((s.usage?.tokensIn || 0) + (s.usage?.tokensOut || 0)).toLocaleString()), h('div', { class: 'muted' }, `${s.usage?.calls || 0} calls`)),
       sum ? h('div', { class: 'card wide' }, h('h3', {}, '🧠 AI site summary'), h('div', { class: 'ai' }, sum.overview || ''),
         sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
@@ -130,7 +134,7 @@ const views = {
   },
 
   async findings() {
-    const findings = await send('getFindings', { origin: state.origin });
+    const findings = (await send('getFindings', { origin: state.origin })).filter((f) => f.source !== 'sketchy');
     const order = { high: 0, medium: 1, low: 2, info: 3 };
     findings.sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
     if (!findings.length) return h('div', { class: 'empty' }, h('b', {}, '🕵 No findings yet'), 'Click 🔎 Scan JS, then 🕵 Find hidden. Run 🧠 Analyze to add AI leads.');
@@ -141,6 +145,34 @@ const views = {
       h('table', {}, ...list.map((f) => h('tr', {},
         h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
         h('td', {}, h('b', {}, f.title), h('div', { class: 'muted' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null)))))));
+  },
+
+  async sketchy() {
+    const { score, findings, signals } = await send('getSketchy', { origin: state.origin });
+    const recheck = h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; await send('detectSketchy', { origin: state.origin }); await refresh(); } }, '🛡 Re-check now');
+    if (!score) return h('div', { class: 'empty' }, h('b', {}, '🛡 Sketchy-behavior detector'),
+      h('p', {}, 'Watches what the site does in your browser: fingerprinting (canvas, WebGL, audio, fonts, navigator probing), session replay and keystroke listeners, third-party scripts reading password/email fields, personal data sent to third parties, local-network probing, crypto-mining, hidden autofill traps, pop-ups without a click, back-button hijacking, clipboard tricks and obfuscated or anti-debugging code.'),
+      h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck);
+    const sevOrder = { high: 0, medium: 1, low: 2, info: 3 };
+    const byCat = {};
+    for (const f of findings) (byCat[f.category] ||= []).push(f);
+    return h('div', {},
+      h('div', { class: 'grid' },
+        h('div', { class: 'card' }, h('h3', {}, 'Sketchiness score'),
+          h('div', { class: `gauge lvl-${score.level}`, style: `--p:${score.score}` }, h('span', {}, score.score)),
+          h('div', { style: 'text-align:center;margin-top:6px' }, h('b', {}, LEVEL_LABEL[score.level])),
+          h('div', { class: 'muted', style: 'text-align:center' }, `checked ${timeAgo(score.ts)} · ${signals.net} network + ${signals.rt} runtime signals`)),
+        h('div', { class: 'card', style: 'grid-column: span 2' }, h('h3', {}, 'Breakdown'),
+          ...Object.entries(CATEGORIES).map(([k, label]) => h('div', { class: 'brk' }, h('span', {}, label),
+            h('div', { class: 'bar' }, h('i', { style: `width:${((score.breakdown[k] || 0) / 45) * 100}%;background:${(score.breakdown[k] || 0) >= 25 ? 'var(--bad)' : (score.breakdown[k] || 0) >= 10 ? 'var(--warn)' : 'var(--ok)'}` })),
+            h('b', {}, score.breakdown[k] || 0))),
+          h('div', { style: 'margin-top:10px' }, recheck))),
+      ...Object.entries(CATEGORIES).filter(([k]) => byCat[k]).map(([k, label]) => h('div', { class: 'card', style: 'margin-top:12px' },
+        h('h3', {}, `${label} (${byCat[k].length})`),
+        h('table', {}, ...byCat[k].sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity]).map((f) => h('tr', {},
+          h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
+          h('td', {}, h('b', {}, f.title), h('div', { class: 'muted' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null)))))),
+      findings.length ? null : h('div', { class: 'empty' }, h('b', {}, '🟢 Nothing sketchy detected so far'), 'Keep browsing with capture on; signals accumulate.'));
   },
 
   async pages() {

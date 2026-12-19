@@ -1,4 +1,5 @@
 import { send, h } from '../ui/api.js';
+import { LEVEL_LABEL } from '../lib/sketchy.js';
 
 const $ = (id) => document.getElementById(id);
 let origin = null;
@@ -27,6 +28,12 @@ async function render() {
     stat('endpoints', st.endpointCount),
     stat('findings', st.findingCount),
   );
+  const sk = st.site?.sketchyScore;
+  $('sketchy').hidden = !sk;
+  if (sk) {
+    $('sketchy').className = `sketchy ${sk.level}`;
+    $('sketchy').replaceChildren(h('span', {}, `🛡 ${LEVEL_LABEL[sk.level]}`), h('b', {}, `${sk.score}/100 · ${sk.count} signals`));
+  }
   const cats = st.site?.categories || live.byCategory || {};
   $('cats').replaceChildren(...Object.entries(cats).sort((a, b) => b[1] - a[1])
     .map(([c, n]) => h('span', { class: `pill ${c}` }, `${c} ${n}`)));
@@ -38,6 +45,7 @@ $('toggle').addEventListener('change', async (e) => {
   await send('toggleCapture', { origin, on: e.target.checked });
   render();
 });
+$('sketchy').addEventListener('click', () => send('openDashboard', { origin }).then(() => window.close()));
 $('dash').addEventListener('click', () => send('openDashboard', { origin }).then(() => window.close()));
 $('opts').addEventListener('click', (e) => { e.preventDefault(); browser.runtime.openOptionsPage(); });
 $('scan').addEventListener('click', async () => {

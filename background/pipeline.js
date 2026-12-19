@@ -22,6 +22,7 @@ let sampleBuffer = [];
 let flushTimer = null;
 let insertsSincePrune = 0;
 const listeners = new Set();
+export const requestHooks = []; // fn(site, rawRecord, {category, thirdParty, host})
 export const live = new Map(); // origin -> { total, byCategory:{}, endpoints, bodies }
 
 export function onUpdate(fn) { listeners.add(fn); }
@@ -153,6 +154,7 @@ export async function ingest(rec) {
   const u = safeUrl(rec.url);
   addTech(site, fingerprint({ headers: rec.resHeaders || {}, url: rec.url, path: u?.pathname, cookies: rec.setCookies || [] }), `${rec.method} ${truncate(rec.url, 80)}`);
   dirtySites.add(origin);
+  for (const hook of requestHooks) { try { hook(site, rec, { category, thirdParty, host }); } catch (e) { console.error('[sitelore] hook', e); } }
 
   const l = liveOf(origin);
   l.total++;

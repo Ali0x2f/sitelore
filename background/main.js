@@ -7,6 +7,7 @@ import { originOf } from '../lib/util.js';
 import { handlePageInfo } from './inline.js';
 import * as analyzer from './analyzer.js';
 import * as discover from './discover.js';
+import * as sketchy from './sketchy.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
 
 export const handlers = {
@@ -53,6 +54,9 @@ export const handlers = {
   scanJS: (ctx) => discover.scanJS(ctx),
   probe: (ctx) => discover.probe(ctx),
   findHidden: (ctx) => discover.findHidden(ctx),
+  watchEvents: (ctx) => sketchy.handleWatch(ctx),
+  detectSketchy: (ctx) => sketchy.detect(ctx),
+  getSketchy: (ctx) => sketchy.getSketchy(ctx),
   estimate: (ctx) => analyzer.estimate(ctx),
   analyze: (ctx) => analyzer.analyze(ctx),
   chat: (ctx) => analyzer.chat(ctx),

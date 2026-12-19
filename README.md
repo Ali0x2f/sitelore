@@ -32,6 +32,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 - 🧭 **See the whole site, not just JSON.** Every request is logged and classified: documents, XHR/fetch, GraphQL, websockets, scripts, images, fonts, beacons, trackers and redirects. You get a picture of the site's **architecture, tech stack, hosts and third parties**.
 - 🧠 **AI explains every endpoint.** *"`GET /api/v2/orders/{id}` returns an order with line items for the order-history page; `customer.email` and `internal_notes` are never shown in the UI."*
 - 🕵️ **Find what's hidden.** API fields that never render, endpoints only referenced in JS bundles, `robots.txt` secrets, sitemap pages you never visited, hidden inputs and links, HTML comments, RSS/Atom/JSON feeds, source maps and masked keys.
+- 🛡️ **Catch sketchy behavior.** A 0–100 *sketchiness score* for every site, built from what its scripts actually do in your browser.
 - 💸 **Light on tokens.** Raw traffic never goes to the AI. Sitelore sends deduplicated, **one-line schema sketches**, caches every answer and only re-analyzes endpoints that changed.
 - 🔒 **Local-first and private.** Everything lives in your browser's IndexedDB. Run it 100% offline with **Ollama**. Secrets are redacted before any prompt leaves your machine.
 - ⚡ **Zero build.** Plain JavaScript ES modules. Clone it, load it, done.
@@ -50,6 +51,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 | 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
 | 🛰️ | **Opt-in prober** | Same-origin, rate-limited `GET`s to discovered endpoints and well-known paths (`/swagger.json`, `/openapi.json`, `/feed`, `/.well-known/*`) |
 | 🕵️ | **Hidden-content finder** | Fields never rendered, sensitive keys, unused or internal routes, hidden inputs and links, comments, `data-*` URLs, missing headers |
+| 🛡️ | **Sketchy-behavior detector** | Fingerprinting, session replay, keystroke listeners, PII sent to third parties, local-network probing, miners, autofill traps, clipboard and back-button tricks, obfuscated code, plus a 0–100 score |
 | 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
 | 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
 | 📤 | **Export** | Full KB as JSON (import it on another machine) or a shareable **Markdown report** |
@@ -92,6 +94,21 @@ flowchart LR
     H --> KB
     KB --> U["📊 Dashboard · 💬 Ask the KB · 📤 Export"]
 ```
+
+## 🛡️ Sketchy-behavior detector
+
+A watcher starts at `document_start` in every frame. It wraps sensitive browser APIs with Firefox's `exportFunction`, so it **works even under strict CSPs** and **never blocks or changes the page**. It records *which script* called *what*, and combines that with network and DOM signals:
+
+| Category | What it catches |
+|---|---|
+| 🧬 **Fingerprinting** | Canvas readback on small canvases, WebGL `UNMASKED_RENDERER`, `OfflineAudioContext`, font probing (`measureText` floods), navigator enumeration, `getBattery`, WebRTC IP leaks, known fingerprinting vendors. Flagged only when **combined** per script |
+| 🎯 **Tracking & PII leaks** | Emails or personal fields in requests to third parties (masked), cookie-sync redirect chains, tracker swarms |
+| ⌨️ **Keylogging & input capture** | Session-replay vendors, third-party keystroke listeners, third-party scripts reading password/email/card fields, **hidden autofill-harvesting inputs** |
+| 🌐 **Network abuse** | Public pages probing `localhost`/LAN (port scanning), crypto-miners (known pools and the WASM + CPU-core pattern), raw-IP and punycode hosts, abuse-prone TLDs, invisible third-party iframes, mixed content |
+| 🎭 **Manipulation** | Pop-ups without a click, back-button hijacking (`pushState` floods), clipboard reads and silent writes, permission prompts on load, transparent click-jacking overlays, multi-site redirect chains |
+| 🧩 **Code tricks** | Obfuscated bundles (obfuscator.io `_0x…`, packers, JSFuck, escaped strings), anti-debugging `debugger` loops, third-party `eval`. Plain minified code is **not** flagged |
+
+Every finding has a severity. The score caps each category so one noisy area can't dominate: 🟢 Clean · 🟡 Watch · 🟠 Sketchy · 🔴 Hostile. The score shows in the popup, the overview and its own dashboard tab, and the findings feed the AI's site summary.
 
 ## 💸 Built to save tokens
 
@@ -150,11 +167,13 @@ background/
   pipeline.js              classify → template → dedupe → schema → buffered IndexedDB writes
   inline.js                content-script page data and inline JSON
   discover.js              JS scanner, robots/sitemap, opt-in prober, hidden-content finder
+  sketchy.js               sketchy-behavior signals → findings + score
   analyzer.js              incremental, batched, budgeted, hierarchical AI analysis + chat
   llm/                     ollama · openai_compat (DeepSeek/OpenAI/…) · gemini · anthropic
   kb.js · settings.js      IndexedDB store, settings
-lib/                       pure, unit-tested: classify, template, schema, compact, redact, jsextract, report
+lib/                       pure, unit-tested: classify, template, schema, compact, redact, jsextract, sketchy, report
 content/content.js         inline JSON, state globals, forms, comments, hidden links, feeds
+content/watch.js           runtime API watcher (fingerprinting, input capture, clipboard, pop-ups…)
 popup/ dashboard/ options/ UI (plain HTML/CSS/JS)
 ```
 
@@ -171,6 +190,7 @@ npm run build   # package as .zip/.xpi
 - [x] Dashboard, request log, JSON/Markdown export
 - [x] Multi-provider AI with token-saving pipeline
 - [x] JS scanner, robots/sitemap, prober, hidden-content finder, KB chat
+- [x] Sketchy-behavior detector with a sketchiness score
 - [ ] GraphQL introspection viewer and query builder
 - [ ] OpenAPI / Postman export of discovered endpoints
 - [ ] WebSocket frame capture
@@ -192,5 +212,5 @@ If Sitelore helped you find something cool, **give it a star**. It really helps 
 ---
 
 <div align="center">
-<sub>MIT © Ali0x2f · <b>Keywords:</b> API endpoint discovery · hidden parameter finder · AI recon tool · bug bounty Firefox extension · website reverse engineering · JSON knowledge base · LLM web security · OSINT browser extension · RSS feed finder</sub>
+<sub>MIT © Ali0x2f · <b>Keywords:</b> API endpoint discovery · hidden parameter finder · AI recon tool · bug bounty Firefox extension · website reverse engineering · JSON knowledge base · LLM web security · OSINT browser extension · RSS feed finder · browser fingerprinting detector · privacy audit tool</sub>
 </div>

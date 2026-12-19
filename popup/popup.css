@@ -14,3 +14,5 @@ header { display: flex; justify-content: space-between; align-items: center; }
 footer { margin-top: 10px; font-size: 11px; color: var(--muted); }
 footer a { color: var(--muted); }
 #msg { min-height: 14px; margin-top: 6px; }
+.sketchy { margin: 0 0 8px; padding: 7px 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel); cursor: pointer; display: flex; justify-content: space-between; }
+.sketchy.clean { border-color: var(--ok); } .sketchy.watch { border-color: #eab308; } .sketchy.sketchy { border-color: var(--warn); } .sketchy.hostile { border-color: var(--bad); }

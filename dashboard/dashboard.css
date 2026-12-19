@@ -54,3 +54,10 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px
 .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
 .empty b { color: var(--text); font-size: 16px; display: block; margin-bottom: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.card.click { cursor: pointer; } .card.click:hover { border-color: var(--accent); }
+.lvl-clean { color: var(--ok); } .lvl-watch { color: #eab308; } .lvl-sketchy { color: var(--warn); } .lvl-hostile { color: var(--bad); }
+.gauge { --p: 0; width: 130px; height: 130px; margin: 6px auto 0; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(currentColor calc(var(--p) * 1%), var(--panel2) 0); }
+.gauge span { width: 100px; height: 100px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-size: 32px; font-weight: 800; }
+.brk { display: grid; grid-template-columns: 190px 1fr 36px; gap: 10px; align-items: center; font-size: 12px; }

@@ -7,6 +7,8 @@ import { templateUrl } from '../lib/template.js';
 import { extractFromJS, matchKey, parseRobots, parseSitemap, INTERESTING_PATH } from '../lib/jsextract.js';
 import { leafExamples, keyPaths, SENSITIVE_KEY } from '../lib/schema.js';
 import { hash, safeUrl, siteOf, truncate, tryParseJSON } from '../lib/util.js';
+import { obfuscationReport } from '../lib/sketchy.js';
+import { recordCode, detect as sketchyDetect } from './sketchy.js';
 
 const MAX_SCRIPTS = 80;
 const MAX_JS_BYTES = 6 * 1024 * 1024;
@@ -93,6 +95,7 @@ export async function scanJS({ origin }) {
     if (!r.ok) continue;
     const { endpoints, secrets, sourceMap } = extractFromJS(r.text);
     const file = truncate(scriptUrl.replace(origin, ''), 120);
+    await recordCode(origin, scriptUrl, obfuscationReport(r.text));
     for (const e of endpoints) {
       const abs = /^https?:/.test(e.value) ? e.value : origin + e.value;
       const absU = safeUrl(abs.replace(/\{var\}/g, '0'));
@@ -157,6 +160,7 @@ export async function scanJS({ origin }) {
   pipeline.markSiteDirty(origin);
   await replaceFindings(origin, 'scan', findings);
   await pipeline.flush();
+  await sketchyDetect({ origin });
   const message = `Scanned ${firstParty.length} scripts · ${found} endpoint strings · ${newEndpoints} new endpoints · ${findings.length} findings`;
   progress(origin, 1, 1, message);
   return { scripts: firstParty.length, found, newEndpoints, findings: findings.length, message };
