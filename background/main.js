@@ -4,6 +4,7 @@ import * as pipeline from './pipeline.js';
 import { startCapture } from './capture.js';
 import { getSettings, saveSettings, isEnabled, setEnabled } from './settings.js';
 import { originOf } from '../lib/util.js';
+import { handlePageInfo } from './inline.js';
 
 export const handlers = {
   async getStatus({ origin }) {
@@ -45,6 +46,7 @@ export const handlers = {
   },
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),
+  pageInfo: (ctx) => handlePageInfo(ctx),
   async openDashboard({ origin }) {
     const url = browser.runtime.getURL('dashboard/dashboard.html') + (origin ? `#${encodeURIComponent(origin)}` : '');
     await browser.tabs.create({ url });

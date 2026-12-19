@@ -1,0 +1,14 @@
+{
+  "name": "sitelore",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-powered Firefox extension that maps every request, API endpoint and JSON on a website into a local knowledge base.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "lint": "npx web-ext lint --ignore-files tests package.json docs",
+    "start": "npx web-ext run --ignore-files tests docs",
+    "build": "npx web-ext build --ignore-files tests package.json docs --overwrite-dest"
+  },
+  "license": "MIT"
+}

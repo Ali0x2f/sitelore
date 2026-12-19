@@ -1,0 +1,160 @@
+// Content script: harvests what the network layer can't see. Inline JSON, page state blobs,
+// forms and hidden inputs, HTML comments, hidden links, feeds, script sources and meta tags.
+(() => {
+  if (window.__siteloreInjected) return;
+  window.__siteloreInjected = true;
+
+  const MAX_BLOB = 512 * 1024;
+  const STATE_GLOBALS = [
+    '__NEXT_DATA__', '__NUXT__', '__INITIAL_STATE__', '__PRELOADED_STATE__', '__APOLLO_STATE__',
+    '__remixContext', '__staticRouterHydrationData', '__REDUX_STATE__', '__APP_STATE__', '__DATA__',
+    '__INITIAL_DATA__', '__SERVER_DATA__', '__RELAY_STORE__', 'ytInitialData', '__sveltekit_data',
+  ];
+
+  function safeStringify(v) {
+    try {
+      const s = JSON.stringify(v);
+      return s && s.length <= MAX_BLOB ? s : s ? s.slice(0, MAX_BLOB) : null;
+    } catch { return null; }
+  }
+
+  function collectInline() {
+    const blobs = [];
+    document.querySelectorAll('script[type="application/ld+json"], script[type="application/json"], script[type="text/x-magento-init"], script[type="application/x-sveltekit-data"]').forEach((s, i) => {
+      const text = (s.textContent || '').trim();
+      if (!text || text.length > MAX_BLOB) return;
+      try {
+        JSON.parse(text);
+        blobs.push({ kind: s.type === 'application/ld+json' ? 'ld+json' : (s.id || 'app-json'), index: i, text });
+      } catch { /* not JSON */ }
+    });
+    // window globals: Firefox exposes the page's objects through wrappedJSObject (Xray vision)
+    const pageWin = window.wrappedJSObject || window;
+    for (const g of STATE_GLOBALS) {
+      try {
+        const v = pageWin[g];
+        if (v === undefined || v === null || typeof v === 'function') continue;
+        const text = safeStringify(v);
+        if (text && text.length > 2) blobs.push({ kind: `window.${g}`, text });
+      } catch { /* cross-compartment errors */ }
+    }
+    return blobs;
+  }
+
+  function collectComments() {
+    const out = [];
+    const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_COMMENT);
+    let n;
+    while ((n = walker.nextNode()) && out.length < 60) {
+      const t = (n.nodeValue || '').trim();
+      if (t.length >= 4 && !/^\[if |^\[endif|^ko |^\/ko|^\$|^\/?ng|^react-/i.test(t)) out.push(t.slice(0, 400));
+    }
+    return out;
+  }
+
+  function isHidden(el) {
+    if (!el.getClientRects().length) return true;
+    const cs = getComputedStyle(el);
+    return cs.visibility === 'hidden' || cs.opacity === '0';
+  }
+
+  function collectLinks() {
+    const seen = new Set();
+    const links = [];
+    const hidden = [];
+    document.querySelectorAll('a[href]').forEach((a) => {
+      const href = a.href;
+      if (!href || seen.has(href) || /^(javascript|mailto|tel):/i.test(href)) return;
+      seen.add(href);
+      if (links.length < 800) links.push(href);
+      try { if (isHidden(a) && hidden.length < 100) hidden.push({ href, text: (a.textContent || '').trim().slice(0, 80) }); } catch { /* */ }
+    });
+    return { links, hidden };
+  }
+
+  function collectFeeds() {
+    const out = [];
+    document.querySelectorAll('link[rel~="alternate"][type], link[type*="rss"], link[type*="atom"], link[type="application/feed+json"]').forEach((l) => {
+      if (/rss|atom|feed|json/i.test(l.type)) out.push({ href: l.href, type: l.type, title: l.title || '' });
+    });
+    document.querySelectorAll('a[href*="rss"], a[href*="/feed"], a[href$=".xml"]').forEach((a) => {
+      if (out.length < 40 && !out.some((f) => f.href === a.href)) out.push({ href: a.href, type: 'link', title: (a.textContent || '').trim().slice(0, 60) });
+    });
+    return out;
+  }
+
+  function collectForms() {
+    return [...document.forms].slice(0, 40).map((f) => ({
+      action: f.action, method: (f.method || 'get').toUpperCase(), id: f.id || f.name || '',
+      fields: [...f.elements].slice(0, 60).filter((e) => e.name).map((e) => ({
+        name: e.name, type: e.type || e.tagName.toLowerCase(),
+        hidden: e.type === 'hidden' || (() => { try { return isHidden(e); } catch { return false; } })(),
+        // values of hidden inputs are kept short; they're often CSRF tokens (redacted later)
+        value: e.type === 'hidden' ? String(e.value || '').slice(0, 80) : undefined,
+      })),
+    }));
+  }
+
+  function collectMeta() {
+    const meta = {};
+    document.querySelectorAll('meta[name], meta[property]').forEach((m) => {
+      const k = (m.getAttribute('name') || m.getAttribute('property') || '').toLowerCase();
+      if (/generator|description|application-name|csrf|api|version|build|og:type|og:site_name|robots|framework/.test(k))
+        meta[k] = (m.content || '').slice(0, 200);
+    });
+    return meta;
+  }
+
+  function collectHiddenElements() {
+    // elements carrying data but not displayed: [hidden], display:none blocks with text, data-* attributes with URLs
+    const out = [];
+    document.querySelectorAll('[hidden], [style*="display:none"], [style*="display: none"], [aria-hidden="true"]').forEach((el) => {
+      if (out.length >= 40) return;
+      const text = (el.textContent || '').trim();
+      if (text.length > 20) out.push({ tag: el.tagName.toLowerCase(), id: el.id || '', cls: String(el.className || '').slice(0, 60), text: text.slice(0, 200) });
+    });
+    const dataUrls = [];
+    document.querySelectorAll('*').forEach((el) => {
+      if (dataUrls.length >= 80) return;
+      for (const a of el.attributes) {
+        if (a.name.startsWith('data-') && /^(https?:)?\/[\w/.\-?=&%{}]+$/.test(a.value) && a.value.length < 300) {
+          dataUrls.push({ attr: a.name, value: a.value });
+        }
+      }
+    });
+    return { elements: out, dataUrls };
+  }
+
+  function harvest(reason) {
+    const { links, hidden } = collectLinks();
+    const hiddenEls = collectHiddenElements();
+    const payload = {
+      type: 'pageInfo', reason,
+      page: {
+        url: location.href, title: document.title, ts: Date.now(),
+        scripts: [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 200),
+        inlineScriptCount: [...document.scripts].filter((s) => !s.src).length,
+        meta: collectMeta(), feeds: collectFeeds(), forms: collectForms(), comments: collectComments(),
+        links, hiddenLinks: hidden, hiddenElements: hiddenEls.elements, dataUrls: hiddenEls.dataUrls,
+        text: (document.body?.innerText || '').slice(0, 100000),
+      },
+      inline: collectInline(),
+    };
+    browser.runtime.sendMessage(payload).catch(() => {});
+  }
+
+  // first pass after load, then once more for SPAs that hydrate late, then on URL changes
+  const start = () => setTimeout(() => harvest('load'), 1200);
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
+  let lastUrl = location.href;
+  setInterval(() => { if (location.href !== lastUrl) { lastUrl = location.href; setTimeout(() => harvest('navigate'), 1500); } }, 1000);
+
+  browser.runtime.onMessage.addListener((m) => {
+    if (m?.type === 'rescan') { harvest('manual'); return Promise.resolve({ ok: true }); }
+    if (m?.type === 'visibleCheck') {
+      const text = document.body?.innerText || '';
+      return Promise.resolve({ visible: (m.values || []).map((v) => text.includes(String(v))) });
+    }
+    return undefined;
+  });
+})();
