@@ -6,6 +6,7 @@ import { getSettings, saveSettings, isEnabled, setEnabled } from './settings.js'
 import { originOf } from '../lib/util.js';
 import { handlePageInfo } from './inline.js';
 import * as analyzer from './analyzer.js';
+import * as discover from './discover.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
 
 export const handlers = {
@@ -49,6 +50,9 @@ export const handlers = {
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),
   pageInfo: (ctx) => handlePageInfo(ctx),
+  scanJS: (ctx) => discover.scanJS(ctx),
+  probe: (ctx) => discover.probe(ctx),
+  findHidden: (ctx) => discover.findHidden(ctx),
   estimate: (ctx) => analyzer.estimate(ctx),
   analyze: (ctx) => analyzer.analyze(ctx),
   chat: (ctx) => analyzer.chat(ctx),
