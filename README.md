@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/sitelore-sigil.svg" alt="SiteLore: AI website knowledge base" width="260">
+<img src="docs/sitelore-logo.svg" alt="SiteLore: AI website knowledge base" width="200">
 
 ### 🕵️ Learn the hidden lore of any website: map every request, API endpoint and JSON payload into a local AI knowledge base.
 
