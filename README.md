@@ -53,6 +53,7 @@ SiteLore is a recon tool first and an AI tool second. With the default **AI: Non
 | Site stats: request mix, hosts, third parties, tech stack, assets, cookies | ❌ |
 | JSON schema inference and inline state harvesting | ❌ |
 | JS scan, robots.txt, sitemap, prober | ❌ |
+| Cookies, localStorage, sessionStorage capture and analysis | ❌ |
 | Hidden-content finder | ❌ |
 | Sketchy-behavior detector and score | ❌ |
 | JSON / Markdown export | ❌ |
@@ -87,6 +88,7 @@ What the local endpoint map and stats look like (illustrative):
 | 🏗️ | **Tech-stack fingerprinting** | Next.js, Nuxt, React, Angular, WordPress, Shopify, Cloudflare, Vercel, Firebase, Stripe, Sentry, GA and more |
 | 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
 | 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
+| 🍪 | **Cookies & web storage** | Every cookie via the cookies API (HttpOnly, third-party and partitioned included), localStorage, sessionStorage and IndexedDB names; classified (session, auth token, JWT decoded locally, tracking ID, consent, feature flags, app state…), change tracking, security findings. Values stay local, masked in exports and never sent to AI |
 | 📦 | **Inline data harvesting** | `__NEXT_DATA__`, `__NUXT__`, Apollo/Redux state, `ld+json`, `application/json` script tags |
 | 🔎 | **JS bundle scanner** | Endpoint strings and template literals, masked secrets (AWS, Google, Stripe, GitHub, Slack, JWT…), source maps |
 | 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |

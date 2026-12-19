@@ -8,6 +8,8 @@ import { handlePageInfo } from './inline.js';
 import * as analyzer from './analyzer.js';
 import * as discover from './discover.js';
 import * as sketchy from './sketchy.js';
+import * as storage from './storage.js';
+import { maskValue } from '../lib/storage.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
 
 export const handlers = {
@@ -20,7 +22,7 @@ export const handlers = {
   },
   async toggleCapture({ origin, on }) {
     await setEnabled(origin, on);
-    if (on) await pipeline.getSite(origin);
+    if (on) { await pipeline.getSite(origin); storage.captureCookies({ origin }).catch(() => {}); }
     await pipeline.flush();
     return { enabled: on };
   },
@@ -37,7 +39,10 @@ export const handlers = {
   getSamples: ({ endpointId }) => kb.byIndex('samples', 'endpointId', endpointId),
   getFindings: ({ origin }) => kb.byIndex('findings', 'origin', origin),
   getPages: ({ origin }) => kb.byIndex('pages', 'origin', origin),
-  exportSite: ({ origin }) => kb.exportSite(origin),
+  exportSite: async ({ origin }) => kb.exportSite(origin, { ...(await storage.exportOptions()), mask: maskValue }),
+  storageSnapshot: (ctx) => storage.ingestSnapshot(ctx),
+  getStorage: (ctx) => storage.getStorage(ctx),
+  refreshStorage: (ctx) => storage.refreshStorage(ctx),
   async importSite({ data }) {
     const origin = await kb.importSite(data);
     if (origin) pipeline.forget(origin);

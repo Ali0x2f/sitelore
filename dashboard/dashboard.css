@@ -102,3 +102,5 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: var
 .brk { display: grid; grid-template-columns: 200px 1fr 36px; gap: 10px; align-items: center; font-size: 12px; }
 .local-banner { display: flex; gap: 12px; align-items: center; }
 .local-banner b { color: var(--ok); }
+
+tr.gone td { opacity: .45; }

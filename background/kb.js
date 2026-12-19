@@ -1,6 +1,6 @@
 // IndexedDB knowledge base. Every store is scoped by `origin` (the top-level site).
 const DB_NAME = 'sitelore';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 export const REQUEST_CAP_PER_SITE = 20000;
 export const SAMPLES_PER_ENDPOINT = 3;
 
@@ -10,8 +10,14 @@ export function openDB() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (ev) => {
       const db = req.result;
+      if (ev.oldVersion < 2) {
+        // v2: cookies + localStorage + sessionStorage entries
+        const st = db.createObjectStore('storage', { keyPath: 'id' });
+        st.createIndex('origin', 'origin');
+      }
+      if (ev.oldVersion >= 1) return;
       db.createObjectStore('sites', { keyPath: 'origin' });
       const r = db.createObjectStore('requests', { keyPath: 'id', autoIncrement: true });
       r.createIndex('origin', 'origin');
@@ -127,7 +133,7 @@ export async function addSample(sample, cap = SAMPLES_PER_ENDPOINT) {
 /** Delete every record belonging to a site. */
 export async function wipeSite(origin) {
   const db = await openDB();
-  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings'];
+  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage'];
   const tx = db.transaction([...stores, 'sites', 'chats'], 'readwrite');
   for (const s of stores) {
     const req = tx.objectStore(s).index('origin').openKeyCursor(IDBKeyRange.only(origin));
@@ -143,8 +149,10 @@ export async function wipeSite(origin) {
   return done(tx);
 }
 
-/** Full export of a site. No secrets: API keys live in storage.local, never in IndexedDB. */
-export async function exportSite(origin) {
+/** Full export of a site. API keys are never included (they live in storage.local).
+ *  Cookie/storage values are masked unless includeStorageValues is true. */
+export async function exportSite(origin, { includeStorageValues = false, mask = (v) => v } = {}) {
+  const storage = (await byIndex('storage', 'origin', origin)).map((e) => (includeStorageValues ? e : { ...e, value: mask(e.value), jwt: e.jwt ? { ...e.jwt, claims: Object.fromEntries(Object.keys(e.jwt.claims || {}).map((k) => [k, '…'])) } : null }));
   const [site, endpoints, samples, pages, findings, requests] = await Promise.all([
     get('sites', origin),
     byIndex('endpoints', 'origin', origin),
@@ -153,7 +161,7 @@ export async function exportSite(origin) {
     byIndex('findings', 'origin', origin),
     recentRequests(origin, 5000),
   ]);
-  return { format: 'sitelore-kb', version: 1, exportedAt: new Date().toISOString(), site, endpoints, samples, pages, findings, requests };
+  return { format: 'sitelore-kb', version: 2, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage };
 }
 
 export async function importSite(data) {
@@ -164,5 +172,6 @@ export async function importSite(data) {
   await putMany('pages', data.pages || []);
   await putMany('findings', data.findings || []);
   await putMany('requests', (data.requests || []).map(({ id, ...r }) => r));
+  await putMany('storage', data.storage || []);
   return data.site?.origin;
 }

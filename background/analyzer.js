@@ -6,6 +6,7 @@ import { getSettings } from './settings.js';
 import { needsAnalysis, analysisHash, endpointLine, packBatches, groupKey, siteDigest, summaryLine, docText, rank, isAnalyzable } from '../lib/compact.js';
 import { estimateTokens, hash, truncate } from '../lib/util.js';
 import { redactString } from '../lib/redact.js';
+import { storageDigest } from '../lib/storage.js';
 
 const SYS_ENDPOINTS = `You reverse-engineer web apps from captured traffic. Each input line is one endpoint:
 "#<i> METHOD template category statuses contentType [auth:..] [src:..] | req:<schema> | res:<schema>".
@@ -143,7 +144,8 @@ export async function analyze({ origin }) {
     const pages = await kb.byIndex('pages', 'origin', origin);
     const findings = await kb.byIndex('findings', 'origin', origin);
     const localLeads = findings.filter((f) => f.type !== 'ai-lead').slice(0, 25).map((f) => `- [${f.severity}] ${f.type}: ${f.title}`).join('\n');
-    let prompt = `${siteDigest(site, eps, pages)}\n\nENDPOINTS\n${truncate(endpointBlock, 24000)}`;
+    const sd = storageDigest(await kb.byIndex('storage', 'origin', origin)); // key names + kinds only, never values
+    let prompt = `${siteDigest(site, eps, pages)}${sd ? '\n' + sd : ''}\n\nENDPOINTS\n${truncate(endpointBlock, 24000)}`;
     if (localLeads) prompt += `\n\nLOCAL HEURISTIC FINDINGS\n${localLeads}`;
     if (settings.redactForLLM) prompt = redactString(prompt);
     const r = await llm.complete(synth.name, synth.cfg, { system: SYS_SITE, prompt, json: true, maxTokens: 2500 });

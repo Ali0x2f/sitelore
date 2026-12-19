@@ -125,6 +125,35 @@
     return { elements: out, dataUrls };
   }
 
+  // ---- web storage snapshot (localStorage, sessionStorage, IndexedDB names) -------------------
+  const MAX_KEYS = 500;
+  const MAX_VALUE = 16 * 1024;
+  function readArea(area) {
+    const out = {};
+    try {
+      const st = window[area];
+      const n = Math.min(st.length, MAX_KEYS);
+      for (let i = 0; i < n; i++) {
+        const k = st.key(i);
+        if (k == null) continue;
+        const v = st.getItem(k) ?? '';
+        out[k] = { value: v.length > MAX_VALUE ? v.slice(0, MAX_VALUE) : v, size: k.length + v.length, truncated: v.length > MAX_VALUE };
+      }
+    } catch { /* storage blocked (e.g. sandboxed frame or disabled cookies) */ }
+    return out;
+  }
+  let lastStorageHash = '';
+  async function sendStorage(reason) {
+    const local = readArea('localStorage');
+    const session = readArea('sessionStorage');
+    let idb = [];
+    try { idb = (await Promise.race([indexedDB.databases(), new Promise((r) => setTimeout(() => r([]), 800))])).map((d) => ({ name: d.name, version: d.version })); } catch { /* */ }
+    const sig = JSON.stringify([local, session, idb]);
+    if (sig === lastStorageHash && reason !== 'manual') return;
+    lastStorageHash = sig;
+    browser.runtime.sendMessage({ type: 'storageSnapshot', reason, scope: location.origin, url: location.href, local, session, idb }).catch(() => {});
+  }
+
   function harvest(reason) {
     const { links, hidden } = collectLinks();
     const hiddenEls = collectHiddenElements();
@@ -141,6 +170,7 @@
       inline: collectInline(),
     };
     browser.runtime.sendMessage(payload).catch(() => {});
+    sendStorage(reason);
   }
 
   // first pass after load, then once more for SPAs that hydrate late, then on URL changes
@@ -148,6 +178,10 @@
   if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
   let lastUrl = location.href;
   setInterval(() => { if (location.href !== lastUrl) { lastUrl = location.href; setTimeout(() => harvest('navigate'), 1500); } }, 1000);
+
+  // storage changes while the user is on the page (logins, carts, flags): re-snapshot, cheaply
+  setInterval(() => sendStorage('interval'), 15000);
+  window.addEventListener('pagehide', () => sendStorage('pagehide'));
 
   browser.runtime.onMessage.addListener((m) => {
     if (m?.type === 'rescan') { harvest('manual'); return Promise.resolve({ ok: true }); }

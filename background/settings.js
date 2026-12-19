@@ -5,6 +5,7 @@ export const DEFAULTS = {
   bodyCapBytes: 2 * 1024 * 1024,
   storeThirdPartyBodies: false,
   redactForLLM: true,
+  exportStorageValues: false, // exports mask cookie/storage values unless this is on
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
   llm: {

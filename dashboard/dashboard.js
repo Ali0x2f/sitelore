@@ -4,10 +4,11 @@ import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate } from '../lib/util.js';
 import { markdownReport } from '../lib/report.js';
 import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
+import { maskValue } from '../lib/storage.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
-const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false };
+const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false };
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -176,6 +177,51 @@ const views = {
         h('td', {}, h('b', {}, f.title), h('div', { class: 'muted' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null)))))));
   },
 
+  async storage() {
+    const { entries, idb, stats } = await send('getStorage', { origin: state.origin });
+    const q = state.stFilter.toLowerCase();
+    const show = (v) => (state.showValues ? truncate(String(v ?? ''), 140) : maskValue(v));
+    const list = entries
+      .filter((e) => state.stArea === 'all' || e.area === state.stArea)
+      .filter((e) => !q || `${e.key} ${e.scope} ${e.kind} ${state.showValues ? e.value : ''}`.toLowerCase().includes(q))
+      .sort((a, b) => (a.present === false) - (b.present === false) || (b.sensitive - a.sensitive) || a.key.localeCompare(b.key));
+    const live = entries.filter((e) => e.present !== false);
+    const kinds = {};
+    for (const e of live) kinds[e.kind] = (kinds[e.kind] || 0) + 1;
+    const cookies = live.filter((e) => e.area === 'cookie');
+    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
+    const flagPills = (e) => e.area !== 'cookie' ? [] : [
+      e.httpOnly ? h('span', { class: 'pill ok' }, 'httpOnly') : h('span', { class: 'pill sev-medium' }, 'js-readable'),
+      e.secure ? h('span', { class: 'pill' }, 'secure') : null,
+      e.sameSite ? h('span', { class: 'pill' }, `sameSite:${e.sameSite === 'no_restriction' ? 'none' : e.sameSite}`) : null,
+      e.thirdParty ? h('span', { class: 'pill tracker' }, '3rd') : null,
+      e.partition ? h('span', { class: 'pill' }, 'partitioned') : null];
+    const row = (e) => h('tr', { class: `click ${e.present === false ? 'gone' : ''}`, onclick: () => openStorageEntry(e) },
+      h('td', {}, h('span', { class: `pill ${e.area === 'cookie' ? 'auth' : e.area === 'local' ? 'api' : 'websocket'}` }, e.area)),
+      h('td', { class: 'url' }, e.key, e.present === false ? h('span', { class: 'dim' }, ' (gone)') : null),
+      h('td', { class: 'url muted' }, e.scope),
+      h('td', {}, h('span', { class: `pill ${e.sensitive ? 'sev-medium' : ''}` }, e.kind), e.jwt ? h('span', { class: 'pill graphql' }, 'jwt') : null),
+      h('td', {}, h('span', { class: 'chips' }, ...flagPills(e))),
+      h('td', { class: 'muted' }, e.area === 'cookie' ? (e.session ? 'session' : e.expires ? new Date(e.expires).toISOString().slice(0, 10) : '—') : `${e.size} B${e.changes ? ` · ${e.changes}×` : ''}`),
+      h('td', { class: 'url' }, show(e.value)));
+    return h('div', {},
+      h('div', { class: 'strip' },
+        cell('stored', [['cookies', cookies.length], ['localStorage', live.filter((e) => e.area === 'local').length], ['sessionStorage', live.filter((e) => e.area === 'session').length], ['total size', formatBytes(live.reduce((n, e) => n + e.size, 0))], ['gone', entries.length - live.length]]),
+        cell('by kind', Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 6)),
+        cell('cookie flags', [['httpOnly', cookies.filter((e) => e.httpOnly).length], ['js-readable', cookies.filter((e) => !e.httpOnly).length], ['secure', cookies.filter((e) => e.secure).length], ['third-party', cookies.filter((e) => e.thirdParty).length], ['partitioned', cookies.filter((e) => e.partition).length]]),
+        cell('secrets', [['tokens / session ids', live.filter((e) => e.sensitive).length], ['JWTs', live.filter((e) => e.jwt).length], ['expired JWTs', live.filter((e) => e.jwt?.expired).length], ['with personal data', live.filter((e) => e.pii).length]]),
+        cell('indexeddb', Object.entries(idb).flatMap(([scope, dbs]) => dbs.map((d) => [d.name, `v${d.version ?? '?'}`])).slice(0, 6).concat(Object.keys(idb).length ? [] : [['none seen', '']]))),
+      h('div', { class: 'toolbar' },
+        h('input', { placeholder: '› search keys, domains, kinds…', value: state.stFilter, oninput: (e) => { state.stFilter = e.target.value; rerenderKeepFocus(e.target); } }),
+        h('span', { class: 'seg' }, ...['all', 'cookie', 'local', 'session'].map((a) => h('button', { class: state.stArea === a ? 'on' : '', onclick: () => { state.stArea = a; renderView(); } }, a))),
+        h('button', { onclick: () => { state.showValues = !state.showValues; renderView(); } }, state.showValues ? '[ hide values ]' : '[ show values ]'),
+        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(renderView, 1500)) }, '[ refresh ]'),
+        h('span', { class: 'muted' }, `${list.length} entries`)),
+      entries.length ? h('table', {}, h('tr', {}, ...['area', 'name', 'domain / scope', 'kind', 'flags', 'expires / size', 'value'].map((t) => h('th', {}, t))), ...list.map(row))
+        : h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No storage yet'), h('p', {}, '› With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
+      h('p', { class: 'offline-note', style: 'margin-top:12px' }, h('b', {}, '● Values stay on this machine. '), 'They are masked on screen until you click show, masked in exports unless you allow it in settings, and never sent to an AI (only key names and kinds are).'));
+  },
+
   async sketchy() {
     const { score, findings, signals } = await send('getSketchy', { origin: state.origin });
     const recheck = h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; await send('detectSketchy', { origin: state.origin }); await refresh(); } }, '🛡 Re-check now');
@@ -315,6 +361,27 @@ async function openEndpoint(e) {
       h('div', { class: 'muted mono' }, s.url),
       h('pre', {}, pretty(s.body || '')))),
   );
+  $('drawer').hidden = false;
+}
+
+function openStorageEntry(e) {
+  const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
+  $('drawerBody').replaceChildren(
+    h('h2', {}, `${e.area} › ${e.key}`),
+    h('div', { class: 'chips' }, h('span', { class: `pill ${e.sensitive ? 'sev-medium' : ''}` }, e.kind), e.jwt ? h('span', { class: 'pill graphql' }, 'jwt') : null, e.pii ? h('span', { class: 'pill sev-medium' }, `contains ${e.pii}`) : null, e.present === false ? h('span', { class: 'pill dim' }, 'gone') : null),
+    h('dl', { class: 'kv' },
+      h('dt', {}, 'scope'), h('dd', {}, e.scope),
+      ...(e.area === 'cookie' ? [
+        h('dt', {}, 'domain / path'), h('dd', {}, `${e.domain} ${e.path || ''}${e.hostOnly ? ' (host-only)' : ''}`),
+        h('dt', {}, 'flags'), h('dd', {}, [e.httpOnly ? 'HttpOnly' : 'readable by JS', e.secure ? 'Secure' : 'not Secure', `SameSite=${e.sameSite}`, e.thirdParty ? 'third-party' : 'first-party', e.partition ? 'partitioned' : ''].filter(Boolean).join(' · ')),
+        h('dt', {}, 'expires'), h('dd', {}, e.session ? 'end of session' : e.expires ? new Date(e.expires).toLocaleString() : '—')] : [
+        h('dt', {}, 'size'), h('dd', {}, `${e.size} bytes${e.truncated ? ' (value truncated at 16 KB)' : ''}`)]),
+      h('dt', {}, 'first / last seen'), h('dd', {}, `${timeAgo(e.firstSeen)} / ${timeAgo(e.lastSeen)}`),
+      h('dt', {}, 'value changes'), h('dd', {}, String(e.changes || 0))),
+    e.jwt ? h('div', {}, h('h3', {}, 'decoded JWT (not verified)'), h('pre', {}, JSON.stringify({ header: e.jwt.header, claims: state.showValues ? e.jwt.claims : Object.fromEntries(Object.keys(e.jwt.claims || {}).map((k) => [k, '•••'])), expires: e.jwt.exp ? new Date(e.jwt.exp).toISOString() : 'never', expired: e.jwt.expired }, null, 2))) : null,
+    e.schema ? h('div', {}, h('h3', {}, 'json shape'), h('pre', {}, e.schema)) : null,
+    h('h3', {}, state.showValues ? 'value' : 'value (masked, use [ show values ])'),
+    h('pre', {}, state.showValues ? pretty(e.value) : maskValue(e.value)));
   $('drawer').hidden = false;
 }
 

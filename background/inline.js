@@ -6,6 +6,7 @@ import { fingerprint } from '../lib/classify.js';
 import { templateUrl } from '../lib/template.js';
 import { tryParseJSON, safeUrl, truncate } from '../lib/util.js';
 import { redactUrl, redactString } from '../lib/redact.js';
+import { captureCookies } from './storage.js';
 
 export async function handlePageInfo({ page, inline, sender }) {
   const origin = safeUrl(sender?.tab?.url || page?.url)?.origin;
@@ -48,5 +49,6 @@ export async function handlePageInfo({ page, inline, sender }) {
     links: (page.links || []).map(redactUrl), hiddenLinks: page.hiddenLinks, hiddenElements: page.hiddenElements,
     dataUrls: page.dataUrls, inlineKinds: (inline || []).map((b) => b.kind), text: page.text,
   });
+  captureCookies({ origin }).catch(() => {});
   return { inline: n };
 }
