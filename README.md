@@ -1,5 +1,196 @@
-# 📜 Sitelore
+<div align="center">
 
-> Map every request, API endpoint and JSON on any website into a local, AI-powered knowledge base.
+<img src="docs/logo.svg" alt="Sitelore: AI website knowledge base" width="560">
 
-🚧 Work in progress — full README coming soon.
+### 🕵️ Learn the hidden lore of any website: map every request, API endpoint and JSON payload into a local AI knowledge base.
+
+**Sitelore** is a free, open-source **Firefox extension** for **API endpoint discovery**, **hidden parameter finding** and **website reconnaissance**.
+It watches the traffic your browser already makes, reverse-engineers what every endpoint does with **AI (Ollama, DeepSeek, Gemini, OpenAI or Claude)**,
+and surfaces what the page **doesn't show you**: unused fields, undocumented routes, feeds, source maps and leaked keys.
+
+[![Firefox](https://img.shields.io/badge/Firefox-Extension-FF7139?logo=firefoxbrowser&logoColor=white)](#-install-in-30-seconds)
+[![License: MIT](https://img.shields.io/badge/License-MIT-8b5cf6.svg)](LICENSE)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-22d3ee.svg)](#-contributing)
+[![Ollama](https://img.shields.io/badge/Ollama-local%20LLM-000?logo=ollama&logoColor=white)](#-ai-providers)
+[![DeepSeek](https://img.shields.io/badge/DeepSeek-supported-4D6BFE)](#-ai-providers)
+[![Gemini](https://img.shields.io/badge/Gemini-supported-8E75B2?logo=googlegemini&logoColor=white)](#-ai-providers)
+[![Claude](https://img.shields.io/badge/Claude-supported-D97757?logo=anthropic&logoColor=white)](#-ai-providers)
+[![No build step](https://img.shields.io/badge/build-none%2C%20plain%20JS-success)](#-architecture)
+[![GitHub stars](https://img.shields.io/github/stars/Ali0x2f/sitelore?style=social)](https://github.com/Ali0x2f/sitelore/stargazers)
+
+[Install](#-install-in-30-seconds) · [Features](#-features) · [How it works](#-how-it-works) · [Token savings](#-built-to-save-tokens) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
+
+<!-- Record a demo: browse a site with capture on → open the dashboard → Analyze → Find hidden. Save as docs/demo.gif -->
+<!-- <img src="docs/demo.gif" alt="Sitelore demo" width="860"> -->
+
+</div>
+
+---
+
+## ✨ Why Sitelore?
+
+- 🧭 **See the whole site, not just JSON.** Every request is logged and classified: documents, XHR/fetch, GraphQL, websockets, scripts, images, fonts, beacons, trackers and redirects. You get a picture of the site's **architecture, tech stack, hosts and third parties**.
+- 🧠 **AI explains every endpoint.** *"`GET /api/v2/orders/{id}` returns an order with line items for the order-history page; `customer.email` and `internal_notes` are never shown in the UI."*
+- 🕵️ **Find what's hidden.** API fields that never render, endpoints only referenced in JS bundles, `robots.txt` secrets, sitemap pages you never visited, hidden inputs and links, HTML comments, RSS/Atom/JSON feeds, source maps and masked keys.
+- 💸 **Light on tokens.** Raw traffic never goes to the AI. Sitelore sends deduplicated, **one-line schema sketches**, caches every answer and only re-analyzes endpoints that changed.
+- 🔒 **Local-first and private.** Everything lives in your browser's IndexedDB. Run it 100% offline with **Ollama**. Secrets are redacted before any prompt leaves your machine.
+- ⚡ **Zero build.** Plain JavaScript ES modules. Clone it, load it, done.
+
+## 🚀 Features
+
+| | Feature | What you get |
+|---|---|---|
+| 🌐 | **Full request capture** | Method, URL, type, status, size, timing, initiator, redirect chain, auth kind (bearer/cookie/api-key: names only, never values) |
+| 🧩 | **Smart classification** | `api` · `graphql` (per operation name) · `auth` · `feed` · `websocket` · `tracker` · `document` · `script` · static assets |
+| 🏗️ | **Tech-stack fingerprinting** | Next.js, Nuxt, React, Angular, WordPress, Shopify, Cloudflare, Vercel, Firebase, Stripe, Sentry, GA and more |
+| 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
+| 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
+| 📦 | **Inline data harvesting** | `__NEXT_DATA__`, `__NUXT__`, Apollo/Redux state, `ld+json`, `application/json` script tags |
+| 🔎 | **JS bundle scanner** | Endpoint strings and template literals, masked secrets (AWS, Google, Stripe, GitHub, Slack, JWT…), source maps |
+| 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
+| 🛰️ | **Opt-in prober** | Same-origin, rate-limited `GET`s to discovered endpoints and well-known paths (`/swagger.json`, `/openapi.json`, `/feed`, `/.well-known/*`) |
+| 🕵️ | **Hidden-content finder** | Fields never rendered, sensitive keys, unused or internal routes, hidden inputs and links, comments, `data-*` URLs, missing headers |
+| 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
+| 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
+| 📤 | **Export** | Full KB as JSON (import it on another machine) or a shareable **Markdown report** |
+
+## 🛠 Install in 30 seconds
+
+```bash
+git clone https://github.com/Ali0x2f/sitelore.git
+```
+
+1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
+2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
+3. Pin the 📜 icon, open any site, switch **capture on** in the popup and reload the page.
+
+> Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with Sitelore loaded.
+
+## 🧑‍💻 Usage
+
+1. **Capture.** Turn Sitelore on for a site and browse normally. Every request flows into the knowledge base live.
+2. **Scan.** 🔎 *Scan JS* pulls endpoints out of the site's own bundles, `robots.txt` and the sitemap.
+3. **Find hidden.** 🕵 *Find hidden* runs the local heuristics. No AI and no network needed.
+4. **Analyze.** 🧠 *Analyze* shows a token estimate first, then explains new/changed endpoints and writes a site summary with leads.
+5. **Ask.** Use the *Ask the KB* tab to query everything in plain English.
+6. **Export.** Download a JSON KB or a Markdown report.
+
+## ⚙️ How it works
+
+```mermaid
+flowchart LR
+    A[🌐 Browser traffic<br/>webRequest + filterResponseData] --> B[🧩 Classify<br/>api · graphql · auth · feed · tracker…]
+    P[📄 Content script<br/>inline JSON · forms · comments · feeds] --> B
+    J[🔎 JS / robots / sitemap scan] --> B
+    B --> C[🧬 Template + dedupe<br/>/users/&#123;id&#125;]
+    C --> D[📐 Schema merge<br/>+ redaction]
+    D --> KB[(📚 IndexedDB<br/>knowledge base)]
+    KB --> H[🕵 Hidden finder<br/>local heuristics]
+    KB --> X[💸 Compactor<br/>one-line sketches · batches · cache]
+    X --> L[🧠 LLM<br/>Ollama · DeepSeek · Gemini · OpenAI · Claude]
+    L --> KB
+    H --> KB
+    KB --> U[📊 Dashboard · 💬 Ask the KB · 📤 Export]
+```
+
+## 💸 Built to save tokens
+
+Most "AI + traffic" tools paste raw JSON into a prompt and burn thousands of tokens per request. Sitelore does the heavy lifting **locally** and sends the model only a distilled view:
+
+| Technique | Effect |
+|---|---|
+| **Local first** | Classification, templating, fingerprinting, dedupe and hidden-field detection run in plain JS with no AI |
+| **Static roll-up** | 300 images become one line: `image:300/4.2 MB` |
+| **Dedupe by template** | 500 calls to `/api/items/{id}` become **1** line with a hit count |
+| **Schema, not samples** | `{id:int,title:str,owner:{email*:email},tags:[str]}` instead of 40 KB of JSON |
+| **Compact notation** | `GET /api/items/{id} api 200×12 json auth:bearer \| res:{…}` |
+| **Incremental** | Each endpoint stores a hash of its schema; unchanged endpoints are **never** re-sent |
+| **Response cache** | Identical prompts are answered from IndexedDB at 0 tokens |
+| **Batching** | Many endpoints per call, packed up to a token budget |
+| **Hierarchical summaries** | Endpoints roll up into groups, groups into the site summary, so big sites stay small |
+| **Model tiers** | A cheap or local model handles bulk passes; an optional strong model writes the synthesis |
+| **Retrieval for chat** | BM25 picks only the ~12 most relevant endpoints for each question |
+| **Guardrails** | Token and cost estimate before every run, plus a hard per-run token cap |
+
+## 🤖 AI providers
+
+Configure them in **Settings** (keys stay in `browser.storage.local` and are never exported).
+
+| Provider | Key | Default model | Notes |
+|---|---|---|---|
+| **Ollama** (local) | none | `llama3.1:8b` | 100% offline. Sitelore strips the `Origin` header for localhost, so **no `OLLAMA_ORIGINS` setup** is needed |
+| **DeepSeek** | ✅ | `deepseek-chat` | OpenAI-compatible endpoint, very cheap for bulk passes |
+| **Google Gemini** | ✅ | `gemini-2.5-flash` | JSON mode via `responseMimeType` |
+| **OpenAI-compatible** | optional | `gpt-4o-mini` | Works with OpenAI, OpenRouter, LM Studio, vLLM, Groq, Together… (just change the base URL) |
+| **Anthropic Claude** | ✅ | `claude-sonnet-5-5` | Great for the synthesis tier |
+
+Every provider has a **Test** button. Models are just text fields, so use whatever your account offers.
+
+## 🎯 Use cases
+
+- 🐞 **Bug bounty and pentest recon:** map the attack surface, spot IDOR-prone templates, unused endpoints, debug routes and over-fetching APIs.
+- 🔁 **API reverse-engineering:** document a private API in minutes with schemas, auth, examples and an AI description.
+- 📰 **Feed and content discovery:** find RSS/Atom/JSON feeds, sitemaps and pages that are reachable but not linked.
+- 🔍 **OSINT and competitive research:** tech stack, third parties, trackers and infrastructure at a glance.
+- 🧪 **Frontend and QA debugging:** see exactly which calls a page makes, how often and with what payload shape.
+- 🛡️ **Privacy auditing:** list every tracker, beacon and third-party host a site talks to.
+
+## ⚖️ Responsible use
+
+Sitelore is **passive by default**: it records traffic your own browser already makes. *Scan JS* fetches public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
+Only use active features on sites **you own or are explicitly authorised to test** (e.g. within a bug bounty program's scope). You are responsible for how you use this tool.
+
+## 🏛 Architecture
+
+```
+manifest.json              MV2, Firefox (needs webRequest.filterResponseData)
+background/
+  main.js                  message router, badge, Ollama Origin fix
+  capture.js               webRequest listeners: all requests + teed text bodies
+  pipeline.js              classify → template → dedupe → schema → buffered IndexedDB writes
+  inline.js                content-script page data and inline JSON
+  discover.js              JS scanner, robots/sitemap, opt-in prober, hidden-content finder
+  analyzer.js              incremental, batched, budgeted, hierarchical AI analysis + chat
+  llm/                     ollama · openai_compat (DeepSeek/OpenAI/…) · gemini · anthropic
+  kb.js · settings.js      IndexedDB store, settings
+lib/                       pure, unit-tested: classify, template, schema, compact, redact, jsextract, report
+content/content.js         inline JSON, state globals, forms, comments, hidden links, feeds
+popup/ dashboard/ options/ UI (plain HTML/CSS/JS)
+```
+
+```bash
+npm test        # node --test tests/ (pure modules)
+npm run lint    # web-ext lint
+npm run build   # package as .zip/.xpi
+```
+
+## 🗺 Roadmap
+
+- [x] Capture every request + classification + tech fingerprinting
+- [x] Inline JSON / state harvesting, schema inference, URL templating
+- [x] Dashboard, request log, JSON/Markdown export
+- [x] Multi-provider AI with token-saving pipeline
+- [x] JS scanner, robots/sitemap, prober, hidden-content finder, KB chat
+- [ ] GraphQL introspection viewer and query builder
+- [ ] OpenAPI / Postman export of discovered endpoints
+- [ ] WebSocket frame capture
+- [ ] Diff view: what changed on a site since the last visit
+- [ ] Chrome/Edge port (MV3 + DevTools network panel)
+- [ ] Publish on addons.mozilla.org
+
+## 🤝 Contributing
+
+PRs and issues are welcome! Good first issues: new tech fingerprints (`lib/classify.js`), secret patterns (`lib/jsextract.js`), well-known paths (`background/discover.js`) and new LLM providers (`background/llm/`).
+Keep `lib/` pure and covered by `node --test`.
+
+## ⭐ Star history
+
+If Sitelore helped you find something cool, **give it a star**. It really helps others discover the project.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Ali0x2f/sitelore&type=Date)](https://star-history.com/#Ali0x2f/sitelore&Date)
+
+---
+
+<div align="center">
+<sub>MIT © Ali0x2f · <b>Keywords:</b> API endpoint discovery · hidden parameter finder · AI recon tool · bug bounty Firefox extension · website reverse engineering · JSON knowledge base · LLM web security · OSINT browser extension · RSS feed finder</sub>
+</div>
