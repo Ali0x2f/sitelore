@@ -79,12 +79,12 @@
 
   <!-- ===== wordmark ===== -->
   <g font-family="Cinzel, 'Cinzel Decorative', 'Trajan Pro', 'Cormorant SC', 'Times New Roman', Georgia, serif" text-anchor="middle">
-    <text x="490" y="122" font-size="70" font-weight="600" letter-spacing="12" fill="url(#gold)" filter="url(#glow)">SITELORE</text>
+    <text x="490" y="122" font-size="70" font-weight="600" letter-spacing="12" textLength="410" lengthAdjust="spacingAndGlyphs" fill="url(#gold)" filter="url(#glow)">SITELORE</text>
     <!-- ornamental rule -->
     <rect x="300" y="142" width="380" height="1.2" fill="url(#rule)"/>
     <path d="M490 135l7 8-7 8-7-8z" fill="#0b0906" stroke="#e3c06e" stroke-width="1.4"/>
     <circle cx="490" cy="143" r="1.6" fill="#fff1c1"/>
     <path d="M396 143l4-3 4 3-4 3z M576 143l4-3 4 3-4 3z" fill="#c9a24a"/>
-    <text x="490" y="178" font-size="15" letter-spacing="4.5" fill="#c9b48a">EVERY REQUEST · EVERY ENDPOINT · EVERY SECRET</text>
+    <text x="490" y="178" font-size="13" letter-spacing="3" textLength="390" lengthAdjust="spacingAndGlyphs" fill="#c9b48a">EVERY REQUEST · EVERY ENDPOINT · EVERY SECRET</text>
   </g>
 </svg>
