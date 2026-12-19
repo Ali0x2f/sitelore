@@ -1,0 +1,192 @@
+// Network capture: metadata for EVERY request, bodies only for text/API responses.
+import { originOf, safeUrl } from '../lib/util.js';
+import { wantsBody } from '../lib/classify.js';
+import { getSettings } from './settings.js';
+
+const pending = new Map();   // requestId -> record
+const tabTop = new Map();    // tabId -> top-level document URL
+const REQ_BODY_CAP = 64 * 1024;
+const NOTABLE_RES_HEADERS = new Set([
+  'server', 'x-powered-by', 'x-generator', 'x-aspnet-version', 'x-runtime', 'via',
+  'cf-ray', 'x-vercel-id', 'x-nf-request-id', 'x-amz-cf-id', 'x-served-by', 'x-fastly-request-id',
+  'x-akamai-transformed', 'x-shopid', 'x-nextjs-cache', 'content-security-policy',
+  'access-control-allow-origin', 'access-control-allow-credentials', 'cache-control',
+  'x-frame-options', 'strict-transport-security', 'x-ratelimit-limit', 'x-request-id', 'link',
+]);
+
+let sink = () => {};
+// settings are read synchronously inside the (blocking) listeners
+let settingsCache = { bodyCapBytes: 2 * 1024 * 1024, captureAll: false, enabledSites: [] };
+const isCaptured = (origin) => settingsCache.captureAll || (settingsCache.enabledSites || []).includes(origin);
+
+export function topUrlOf(tabId) { return tabTop.get(tabId); }
+
+function decodeRequestBody(rb) {
+  if (!rb) return undefined;
+  if (rb.formData) {
+    const p = new URLSearchParams();
+    for (const [k, vs] of Object.entries(rb.formData)) for (const v of vs) p.append(k, v);
+    return p.toString().slice(0, REQ_BODY_CAP);
+  }
+  if (rb.raw?.length) {
+    let total = 0;
+    const parts = [];
+    for (const r of rb.raw) {
+      if (!r.bytes) continue;
+      parts.push(new Uint8Array(r.bytes));
+      total += r.bytes.byteLength;
+      if (total > REQ_BODY_CAP) break;
+    }
+    const buf = new Uint8Array(Math.min(total, REQ_BODY_CAP));
+    let off = 0;
+    for (const p of parts) { const n = Math.min(p.length, buf.length - off); buf.set(p.subarray(0, n), off); off += n; if (off >= buf.length) break; }
+    return new TextDecoder('utf-8', { fatal: false }).decode(buf);
+  }
+  return undefined;
+}
+
+function headerMap(list, allow) {
+  const out = {};
+  for (const h of list || []) {
+    const k = h.name.toLowerCase();
+    if (!allow || allow.has(k)) out[k] = (h.value || '').slice(0, 300);
+  }
+  return out;
+}
+
+function finish(rec) {
+  if (rec.finished || !rec.completed || !rec.bodyDone) return;
+  rec.finished = true;
+  pending.delete(rec.requestId);
+  try { sink(rec); } catch (e) { console.error('[sitelore] sink', e); }
+}
+
+function charsetOf(ct) {
+  const m = /charset=([\w-]+)/i.exec(ct || '');
+  return m ? m[1] : 'utf-8';
+}
+
+function attachFilter(rec, capBytes) {
+  let filter;
+  try { filter = browser.webRequest.filterResponseData(rec.requestId); } catch { return; }
+  rec.bodyDone = false;
+  const chunks = [];
+  let size = 0;
+  filter.ondata = (e) => {
+    filter.write(e.data); // pass-through, the page is never affected
+    if (size < capBytes) { chunks.push(e.data); size += e.data.byteLength; } else rec.truncated = true;
+  };
+  filter.onstop = () => {
+    try { filter.close(); } catch { /* already closed */ }
+    try {
+      let dec;
+      try { dec = new TextDecoder(charsetOf(rec.contentType)); } catch { dec = new TextDecoder('utf-8'); }
+      let text = '';
+      for (const c of chunks) text += dec.decode(c, { stream: true });
+      text += dec.decode();
+      rec.body = text;
+      rec.bodySize = size;
+    } catch (e) { rec.bodyError = String(e); }
+    rec.bodyDone = true;
+    finish(rec);
+  };
+  filter.onerror = () => { rec.bodyError = filter.error; rec.bodyDone = true; finish(rec); };
+}
+
+export function startCapture({ onRecord }) {
+  sink = onRecord;
+  const filter = { urls: ['<all_urls>'] };
+  const wr = browser.webRequest;
+
+  wr.onBeforeRequest.addListener((d) => {
+    if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
+    if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
+    const topUrl = d.type === 'main_frame' ? d.url
+      : tabTop.get(d.tabId) || d.frameAncestors?.[d.frameAncestors.length - 1]?.url || d.documentUrl || d.originUrl;
+    const origin = originOf(topUrl);
+    if (!origin || !isCaptured(origin)) return;
+    const rec = {
+      requestId: d.requestId, tabId: d.tabId, origin, topHost: safeUrl(topUrl)?.hostname,
+      pageUrl: d.type === 'main_frame' ? d.url : (d.documentUrl || topUrl),
+      url: d.url, method: d.method, type: d.type, ts: d.timeStamp,
+      initiator: d.originUrl, requestBody: decodeRequestBody(d.requestBody),
+      urlClassification: d.urlClassification, redirects: [], completed: false, bodyDone: true,
+    };
+    pending.set(d.requestId, rec);
+  }, filter, ['requestBody']);
+
+  wr.onSendHeaders.addListener((d) => {
+    const rec = pending.get(d.requestId);
+    if (!rec) return;
+    const names = [];
+    const auth = [];
+    for (const h of d.requestHeaders || []) {
+      const k = h.name.toLowerCase();
+      if (k === 'authorization') auth.push((h.value || '').split(' ')[0].toLowerCase() || 'authorization');
+      else if (k === 'cookie') auth.push('cookie');
+      else if (/^x-(api-key|auth|access-token|csrf|xsrf)/.test(k)) auth.push(k);
+      if (k === 'content-type') rec.reqContentType = h.value;
+      if (/^x-|^apollo|graphql/.test(k)) names.push(k);
+    }
+    rec.reqHeaderNames = names;   // names only, never values
+    rec.auth = [...new Set(auth)];
+  }, filter, ['requestHeaders']);
+
+  wr.onHeadersReceived.addListener((d) => {
+    const rec = pending.get(d.requestId);
+    if (!rec) return {};
+    rec.status = d.statusCode;
+    rec.resHeaders = headerMap(d.responseHeaders, NOTABLE_RES_HEADERS);
+    const ct = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-type');
+    const cl = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-length');
+    rec.contentType = ct?.value || '';
+    if (cl) rec.contentLength = Number(cl.value);
+    rec.setCookies = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'set-cookie')
+      .map((h) => (h.value || '').split('=')[0].trim()).filter(Boolean); // cookie NAMES only
+    if (rec.type === 'websocket') { rec.completed = true; finish(rec); return {}; }
+    if (wantsBody(rec.type, rec.contentType) && d.statusCode !== 304 && !rec.filterAttached) {
+      rec.filterAttached = true;
+      attachFilter(rec, settingsCache.bodyCapBytes);
+    }
+    return {};
+  }, filter, ['blocking', 'responseHeaders']);
+
+  wr.onBeforeRedirect.addListener((d) => {
+    const rec = pending.get(d.requestId);
+    if (rec) rec.redirects.push({ from: d.url, to: d.redirectUrl, status: d.statusCode });
+  }, filter);
+
+  wr.onCompleted.addListener((d) => {
+    const rec = pending.get(d.requestId);
+    if (!rec) return;
+    rec.completed = true;
+    rec.status = d.statusCode;
+    rec.fromCache = d.fromCache;
+    rec.ip = d.ip;
+    rec.size = d.responseSize ?? rec.contentLength;
+    rec.duration = Math.round(d.timeStamp - rec.ts);
+    rec.finalUrl = d.url;
+    finish(rec);
+  }, filter);
+
+  wr.onErrorOccurred.addListener((d) => {
+    const rec = pending.get(d.requestId);
+    if (!rec) return;
+    rec.error = d.error;
+    rec.completed = true;
+    rec.bodyDone = true;
+    rec.duration = Math.round(d.timeStamp - rec.ts);
+    finish(rec);
+  }, filter);
+
+  browser.tabs.onRemoved.addListener((tabId) => tabTop.delete(tabId));
+
+  // safety net: forget requests that never completed (2 min)
+  setInterval(() => {
+    const cutoff = performance.timeOrigin + performance.now() - 120000;
+    for (const [id, rec] of pending) if (rec.ts < cutoff) pending.delete(id);
+  }, 30000);
+}
+
+getSettings().then((s) => { settingsCache = s; });
+browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings?.newValue) settingsCache = { ...settingsCache, ...c.settings.newValue }; });

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="../ui/theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../icons/icon.svg" alt=""> <b>Sitelore</b></div>
+    <label class="switch" title="Capture this site"><input type="checkbox" id="toggle"><span></span></label>
+  </header>
+  <div id="origin" class="origin mono">—</div>
+  <div id="state" class="muted small"></div>
+  <section class="stats" id="stats"></section>
+  <section class="cats" id="cats"></section>
+  <section class="actions">
+    <button id="scan" title="Fetch the site's JS bundles and extract endpoints">🔎 Scan JS</button>
+    <button id="analyze" title="Ask the AI to explain the endpoints">🧠 Analyze</button>
+    <button id="dash" class="primary">📊 Open dashboard</button>
+  </section>
+  <div id="msg" class="muted small"></div>
+  <footer><a href="#" id="opts">Settings</a> · <a href="https://github.com/Ali0x2f/sitelore" target="_blank">GitHub</a></footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

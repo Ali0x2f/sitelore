@@ -1,0 +1,89 @@
+// Background entry: wires capture → pipeline and exposes a message API to popup/dashboard/content.
+import * as kb from './kb.js';
+import * as pipeline from './pipeline.js';
+import { startCapture } from './capture.js';
+import { getSettings, saveSettings, isEnabled, setEnabled } from './settings.js';
+import { originOf } from '../lib/util.js';
+
+export const handlers = {
+  async getStatus({ origin }) {
+    const enabled = await isEnabled(origin);
+    const site = origin ? await kb.get('sites', origin) : null;
+    const endpointCount = origin ? await kb.countByIndex('endpoints', 'origin', origin) : 0;
+    const findingCount = origin ? await kb.countByIndex('findings', 'origin', origin) : 0;
+    return { origin, enabled, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount };
+  },
+  async toggleCapture({ origin, on }) {
+    await setEnabled(origin, on);
+    if (on) await pipeline.getSite(origin);
+    await pipeline.flush();
+    return { enabled: on };
+  },
+  async listSites() {
+    const sites = await kb.all('sites');
+    return sites.sort((a, b) => b.lastSeen - a.lastSeen).map((s) => ({
+      origin: s.origin, lastSeen: s.lastSeen, requestCount: s.requestCount,
+      tech: Object.keys(s.tech || {}), analyzed: !!s.summary,
+    }));
+  },
+  getSite: ({ origin }) => kb.get('sites', origin),
+  getEndpoints: async ({ origin }) => { await pipeline.flush(); return kb.byIndex('endpoints', 'origin', origin); },
+  getRequests: ({ origin, limit }) => kb.recentRequests(origin, limit || 1000),
+  getSamples: ({ endpointId }) => kb.byIndex('samples', 'endpointId', endpointId),
+  getFindings: ({ origin }) => kb.byIndex('findings', 'origin', origin),
+  getPages: ({ origin }) => kb.byIndex('pages', 'origin', origin),
+  exportSite: ({ origin }) => kb.exportSite(origin),
+  async importSite({ data }) {
+    const origin = await kb.importSite(data);
+    if (origin) pipeline.forget(origin);
+    return { origin };
+  },
+  async wipeSite({ origin }) {
+    await kb.wipeSite(origin);
+    pipeline.forget(origin);
+    return { ok: true };
+  },
+  getSettings: () => getSettings(),
+  saveSettings: ({ patch }) => saveSettings(patch),
+  async openDashboard({ origin }) {
+    const url = browser.runtime.getURL('dashboard/dashboard.html') + (origin ? `#${encodeURIComponent(origin)}` : '');
+    await browser.tabs.create({ url });
+    return { ok: true };
+  },
+};
+
+/** Later modules register extra handlers here. */
+export function register(extra) { Object.assign(handlers, extra); }
+
+browser.runtime.onMessage.addListener((msg, sender) => {
+  const fn = handlers[msg?.type];
+  if (!fn) return undefined;
+  const ctx = { ...msg, sender, senderOrigin: sender?.tab?.url ? originOf(sender.tab.url) : null };
+  return Promise.resolve()
+    .then(() => fn(ctx))
+    .catch((e) => { console.error('[sitelore]', msg.type, e); return { error: String(e?.message || e) }; });
+});
+
+// live update broadcasts (throttled per origin)
+const lastPing = new Map();
+pipeline.onUpdate((origin) => {
+  const now = Date.now();
+  if (now - (lastPing.get(origin) || 0) < 1000) return;
+  lastPing.set(origin, now);
+  browser.runtime.sendMessage({ type: 'kbUpdated', origin }).catch(() => {});
+  updateBadge();
+});
+
+async function updateBadge() {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const origin = tab?.url ? originOf(tab.url) : null;
+  const l = origin && pipeline.live.get(origin);
+  const on = origin && (await isEnabled(origin));
+  browser.browserAction.setBadgeBackgroundColor({ color: on ? '#7c3aed' : '#6b7280' });
+  browser.browserAction.setBadgeText({ text: on ? String(l?.endpoints ?? '') || '●' : '' });
+}
+browser.tabs.onActivated.addListener(updateBadge);
+browser.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status === 'complete') updateBadge(); });
+
+startCapture({ onRecord: (rec) => pipeline.ingest(rec).catch((e) => console.error('[sitelore] ingest', e)) });
+console.log('[sitelore] background ready');

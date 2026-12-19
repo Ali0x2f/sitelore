@@ -1,0 +1,16 @@
+body { width: 340px; padding: 12px 14px; }
+header { display: flex; justify-content: space-between; align-items: center; }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.brand img { width: 22px; height: 22px; }
+.origin { margin-top: 10px; font-size: 12px; word-break: break-all; }
+.small { font-size: 11px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 8px; }
+.stat { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; text-align: center; }
+.stat b { display: block; font-size: 18px; }
+.stat span { font-size: 11px; color: var(--muted); }
+.cats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.actions .primary { grid-column: span 2; }
+footer { margin-top: 10px; font-size: 11px; color: var(--muted); }
+footer a { color: var(--muted); }
+#msg { min-height: 14px; margin-top: 6px; }
