@@ -5,6 +5,8 @@ import { startCapture } from './capture.js';
 import { getSettings, saveSettings, isEnabled, setEnabled } from './settings.js';
 import { originOf } from '../lib/util.js';
 import { handlePageInfo } from './inline.js';
+import * as analyzer from './analyzer.js';
+import { testProvider, PROVIDERS } from './llm/index.js';
 
 export const handlers = {
   async getStatus({ origin }) {
@@ -47,6 +49,14 @@ export const handlers = {
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),
   pageInfo: (ctx) => handlePageInfo(ctx),
+  estimate: (ctx) => analyzer.estimate(ctx),
+  analyze: (ctx) => analyzer.analyze(ctx),
+  chat: (ctx) => analyzer.chat(ctx),
+  async clearLLMCache() { const db = await kb.openDB(); await new Promise((res, rej) => { const r = db.transaction('llmcache', 'readwrite').objectStore('llmcache').clear(); r.onsuccess = res; r.onerror = () => rej(r.error); }); return { ok: true }; },
+  getChat: ({ origin }) => kb.get('chats', origin),
+  clearChat: ({ origin }) => kb.del('chats', origin),
+  async testProvider({ name, cfg }) { return testProvider(name, cfg); },
+  listProviders: () => Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, needsKey: v.needsKey }])),
   async openDashboard({ origin }) {
     const url = browser.runtime.getURL('dashboard/dashboard.html') + (origin ? `#${encodeURIComponent(origin)}` : '');
     await browser.tabs.create({ url });
@@ -86,6 +96,13 @@ async function updateBadge() {
 }
 browser.tabs.onActivated.addListener(updateBadge);
 browser.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status === 'complete') updateBadge(); });
+
+// Ollama rejects requests carrying a moz-extension:// Origin unless OLLAMA_ORIGINS is set.
+// Strip Origin from our own (tabId -1) calls to localhost so it works out of the box.
+browser.webRequest.onBeforeSendHeaders.addListener((d) => {
+  if (d.tabId !== -1 || !String(d.originUrl || '').startsWith(browser.runtime.getURL(''))) return {};
+  return { requestHeaders: d.requestHeaders.filter((h) => h.name.toLowerCase() !== 'origin') };
+}, { urls: ['http://localhost/*', 'http://127.0.0.1/*'] }, ['blocking', 'requestHeaders']);
 
 startCapture({ onRecord: (rec) => pipeline.ingest(rec).catch((e) => console.error('[sitelore] ingest', e)) });
 console.log('[sitelore] background ready');

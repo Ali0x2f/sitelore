@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Sitelore · Settings</title>
+  <link rel="icon" href="../icons/icon.svg">
+  <link rel="stylesheet" href="../ui/theme.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="wrap">
+    <h1><img src="../icons/icon.svg" alt=""> Sitelore settings</h1>
+
+    <section class="card">
+      <h2>🧠 AI providers</h2>
+      <p class="muted">API keys are stored only in this browser (<code>storage.local</code>) and are never included in exports.
+        Prompts contain compact schema sketches, not raw traffic, and secrets are redacted when the privacy switch below is on.</p>
+      <div class="tiers">
+        <label>Bulk tier (per-endpoint passes, use something cheap or local)<select id="bulkProvider"></select></label>
+        <label>Synthesis tier (site summary + chat, optional)<select id="synthProvider"></select></label>
+      </div>
+      <div id="providers"></div>
+    </section>
+
+    <section class="card">
+      <h2>💸 Token budget</h2>
+      <div class="row">
+        <label>Max tokens per Analyze run <input type="number" id="maxTokensPerRun" min="1000" step="1000"></label>
+        <label>Tokens per batch <input type="number" id="batchTokens" min="500" step="500"></label>
+      </div>
+      <p class="muted">Only new or changed endpoints are analyzed, and identical prompts are answered from the local cache. <button id="clearCache">Clear AI cache</button></p>
+    </section>
+
+    <section class="card">
+      <h2>🕸 Capture</h2>
+      <label class="check"><input type="checkbox" id="captureAll"> Capture on <b>every</b> site (otherwise only sites you switch on in the popup)</label>
+      <label class="check"><input type="checkbox" id="storeThirdPartyBodies"> Keep response bodies from third-party hosts</label>
+      <label class="check"><input type="checkbox" id="redactForLLM"> Redact secrets (tokens, keys, emails in sensitive fields) before sending to an AI</label>
+      <label class="check"><input type="checkbox" id="activeProbing"> Enable the 🛰 Probe button (same-origin GET requests to endpoints found in JS)</label>
+      <div class="row">
+        <label>Body size cap (KB) <input type="number" id="bodyCapKB" min="16" step="16"></label>
+        <label>Delay between probes (ms) <input type="number" id="probeDelayMs" min="200" step="100"></label>
+      </div>
+      <div id="sitesBox"></div>
+    </section>
+
+    <div class="savebar"><button class="primary" id="save">Save settings</button> <span id="saved" class="muted"></span></div>
+  </div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
