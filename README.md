@@ -79,18 +79,18 @@ git clone https://github.com/Ali0x2f/sitelore.git
 
 ```mermaid
 flowchart LR
-    A[🌐 Browser traffic<br/>webRequest + filterResponseData] --> B[🧩 Classify<br/>api · graphql · auth · feed · tracker…]
-    P[📄 Content script<br/>inline JSON · forms · comments · feeds] --> B
-    J[🔎 JS / robots / sitemap scan] --> B
-    B --> C[🧬 Template + dedupe<br/>/users/&#123;id&#125;]
-    C --> D[📐 Schema merge<br/>+ redaction]
-    D --> KB[(📚 IndexedDB<br/>knowledge base)]
-    KB --> H[🕵 Hidden finder<br/>local heuristics]
-    KB --> X[💸 Compactor<br/>one-line sketches · batches · cache]
-    X --> L[🧠 LLM<br/>Ollama · DeepSeek · Gemini · OpenAI · Claude]
+    A["🌐 Browser traffic<br/>webRequest + filterResponseData"] --> B["🧩 Classify<br/>api · graphql · auth · feed · tracker"]
+    P["📄 Content script<br/>inline JSON · forms · comments · feeds"] --> B
+    J["🔎 JS / robots / sitemap scan"] --> B
+    B --> C["🧬 Template + dedupe<br/>/users/{id}"]
+    C --> D["📐 Schema merge<br/>+ redaction"]
+    D --> KB[("📚 IndexedDB<br/>knowledge base")]
+    KB --> H["🕵 Hidden finder<br/>local heuristics"]
+    KB --> X["💸 Compactor<br/>one-line sketches · batches · cache"]
+    X --> L["🧠 LLM<br/>Ollama · DeepSeek · Gemini · OpenAI · Claude"]
     L --> KB
     H --> KB
-    KB --> U[📊 Dashboard · 💬 Ask the KB · 📤 Export]
+    KB --> U["📊 Dashboard · 💬 Ask the KB · 📤 Export"]
 ```
 
 ## 💸 Built to save tokens
