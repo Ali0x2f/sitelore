@@ -10,6 +10,7 @@ import * as discover from './discover.js';
 import * as sketchy from './sketchy.js';
 import * as storage from './storage.js';
 import { maskValue } from '../lib/storage.js';
+import { syncContentScripts, injectNow } from './injector.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
 
 export const handlers = {
@@ -22,7 +23,7 @@ export const handlers = {
   },
   async toggleCapture({ origin, on }) {
     await setEnabled(origin, on);
-    if (on) { await pipeline.getSite(origin); storage.captureCookies({ origin }).catch(() => {}); }
+    if (on) { await pipeline.getSite(origin); await syncContentScripts(); injectNow(origin); storage.captureCookies({ origin }).catch(() => {}); }
     await pipeline.flush();
     return { enabled: on };
   },
@@ -117,6 +118,8 @@ browser.webRequest.onBeforeSendHeaders.addListener((d) => {
   if (d.tabId !== -1 || !String(d.originUrl || '').startsWith(browser.runtime.getURL(''))) return {};
   return { requestHeaders: d.requestHeaders.filter((h) => h.name.toLowerCase() !== 'origin') };
 }, { urls: ['http://localhost/*', 'http://127.0.0.1/*'] }, ['blocking', 'requestHeaders']);
+
+syncContentScripts().catch((e) => console.error('[sitelore] inject', e));
 
 startCapture({ onRecord: (rec) => pipeline.ingest(rec).catch((e) => console.error('[sitelore] ingest', e)) });
 console.log('[sitelore] background ready');

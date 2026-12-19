@@ -223,15 +223,17 @@ const views = {
   },
 
   async sketchy() {
-    const { score, findings, signals } = await send('getSketchy', { origin: state.origin });
+    const [{ score, findings, signals }, settings] = await Promise.all([send('getSketchy', { origin: state.origin }), send('getSettings')]);
+    const deepNote = settings.deepWatch ? null : h('p', { class: 'offline-note', style: 'margin-bottom:12px' }, h('b', {}, '● Deep runtime watch is off. '),
+      'Network, DOM, cookie and code checks still run. Turn it on in settings to also catch canvas/WebGL/audio fingerprinting, clipboard tricks and pop-ups (it hooks page APIs, which a few anti-bot systems notice).');
     const recheck = h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; await send('detectSketchy', { origin: state.origin }); await refresh(); } }, '🛡 Re-check now');
-    if (!score) return h('div', { class: 'empty' }, h('b', {}, '🛡 Sketchy-behavior detector'),
+    if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('b', {}, '🛡 Sketchy-behavior detector'),
       h('p', {}, 'Watches what the site does in your browser: fingerprinting (canvas, WebGL, audio, fonts, navigator probing), session replay and keystroke listeners, third-party scripts reading password/email fields, personal data sent to third parties, local-network probing, crypto-mining, hidden autofill traps, pop-ups without a click, back-button hijacking, clipboard tricks and obfuscated or anti-debugging code.'),
-      h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck);
+      h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck));
     const sevOrder = { high: 0, medium: 1, low: 2, info: 3 };
     const byCat = {};
     for (const f of findings) (byCat[f.category] ||= []).push(f);
-    return h('div', {},
+    return h('div', {}, deepNote,
       h('div', { class: 'grid' },
         h('div', { class: 'card' }, h('h3', {}, 'Sketchiness score'),
           h('div', { class: `gauge lvl-${score.level}`, style: `--p:${score.score}` }, h('span', {}, score.score)),

@@ -100,6 +100,10 @@ What the local endpoint map and stats look like (illustrative):
 | 🖥️ | **Terminal-style UI** | Monospace dashboard with gold dark-fantasy accents, an endpoint path tree, stats strips and keyboard-friendly filters |
 | 📤 | **Export** | Full KB as JSON (import it on another machine) or a shareable **Markdown report** |
 
+## 🪶 Light touch on pages
+
+SiteLore only injects scripts into sites **you switched capture on for** (registered dynamically, nothing runs elsewhere). Response bodies are teed only for successful first-party text/API responses, never for streams (SSE, NDJSON, gRPC-web). The API-hooking watcher is opt-in. If a site still misbehaves, switch capture off for it and reload.
+
 ## 🛠 Install in 30 seconds
 
 ```bash
@@ -141,7 +145,7 @@ flowchart LR
 
 ## 🛡️ Sketchy-behavior detector
 
-A watcher starts at `document_start` in every frame. It wraps sensitive browser APIs with Firefox's `exportFunction`, so it **works even under strict CSPs** and **never blocks or changes the page**. It records *which script* called *what*, and combines that with network and DOM signals:
+Network, DOM, cookie and code checks run on every captured site. The optional **deep runtime watch** (off by default, enable it in Settings) starts at `document_start` in every frame. It wraps sensitive browser APIs with Firefox's `exportFunction`, so it **works even under strict CSPs** and **never blocks or changes the page**. It records *which script* called *what*, and combines that with network and DOM signals:
 
 | Category | What it catches |
 |---|---|

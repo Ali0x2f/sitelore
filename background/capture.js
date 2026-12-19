@@ -1,5 +1,5 @@
 // Network capture: metadata for EVERY request, bodies only for text/API responses.
-import { originOf, safeUrl } from '../lib/util.js';
+import { originOf, safeUrl, isThirdParty } from '../lib/util.js';
 import { wantsBody } from '../lib/classify.js';
 import { getSettings } from './settings.js';
 
@@ -144,7 +144,11 @@ export function startCapture({ onRecord }) {
     rec.setCookies = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'set-cookie')
       .map((h) => (h.value || '').split('=')[0].trim()).filter(Boolean); // cookie NAMES only
     if (rec.type === 'websocket') { rec.completed = true; finish(rec); return {}; }
-    if (wantsBody(rec.type, rec.contentType) && d.statusCode !== 304 && !rec.filterAttached) {
+    const okStatus = d.statusCode >= 200 && d.statusCode < 300 && d.statusCode !== 204;
+    const huge = rec.contentLength > 20 * 1024 * 1024;
+    const thirdParty = isThirdParty(safeUrl(rec.url)?.hostname, rec.topHost);
+    // Only tee bodies we will actually keep: 2xx text/API responses, first party unless allowed.
+    if (okStatus && !huge && (!thirdParty || settingsCache.storeThirdPartyBodies) && wantsBody(rec.type, rec.contentType) && !rec.filterAttached) {
       rec.filterAttached = true;
       attachFilter(rec, settingsCache.bodyCapBytes);
     }

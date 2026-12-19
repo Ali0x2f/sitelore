@@ -47,7 +47,7 @@ async function load() {
   $('providers').replaceChildren(...Object.entries(providers).map(([k, v]) => providerRow(k, v, settings.llm.providers[k] || {})));
   $('maxTokensPerRun').value = settings.llm.maxTokensPerRun;
   $('batchTokens').value = settings.llm.batchTokens;
-  for (const k of ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues']) $(k).checked = !!settings[k];
+  for (const k of ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch']) $(k).checked = !!settings[k];
   $('bodyCapKB').value = Math.round(settings.bodyCapBytes / 1024);
   $('probeDelayMs').value = settings.probeDelayMs;
   $('sitesBox').replaceChildren(
@@ -65,6 +65,7 @@ $('save').onclick = async () => {
     redactForLLM: $('redactForLLM').checked,
     activeProbing: $('activeProbing').checked,
     exportStorageValues: $('exportStorageValues').checked,
+    deepWatch: $('deepWatch').checked,
     bodyCapBytes: Math.max(16, Number($('bodyCapKB').value) || 2048) * 1024,
     probeDelayMs: Math.max(200, Number($('probeDelayMs').value) || 800),
     llm: {

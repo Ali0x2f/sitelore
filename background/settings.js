@@ -6,6 +6,7 @@ export const DEFAULTS = {
   storeThirdPartyBodies: false,
   redactForLLM: true,
   exportStorageValues: false, // exports mask cookie/storage values unless this is on
+  deepWatch: false,           // runtime API watcher (fingerprinting/clipboard/pop-up hooks); opt-in, can trip anti-bot checks
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
   llm: {

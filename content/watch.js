@@ -1,4 +1,4 @@
-// Runtime watcher (document_start, every frame). It wraps sensitive page APIs with Firefox's
+// Runtime watcher (opt-in \"deep watch\", document_start, every frame of captured sites). It wraps sensitive page APIs with Firefox's
 // exportFunction, so it works even under a strict CSP. Every wrapper calls the original and returns
 // its result unchanged: the page is never blocked or altered, we only count who called what.
 (() => {
@@ -9,7 +9,6 @@
   const events = new Map(); // api|script -> {api, script, count, detail, inactive}
   const dom = new Map();
   const apiCalls = {};
-  const navProps = new Map(); // script -> Set(prop)
   const measureCount = new Map();
   let dirty = false;
 
@@ -52,19 +51,6 @@
     } catch { /* ignore */ }
   }
 
-  function wrapGetter(proto, prop, before) {
-    try {
-      const desc = Object.getOwnPropertyDescriptor(proto, prop);
-      if (!desc || !desc.get) return;
-      const get = desc.get;
-      Object.defineProperty(proto, prop, {
-        configurable: true, enumerable: desc.enumerable,
-        get: exportFunction(function () { try { before.call(this); } catch { /* */ } return get.call(this); }, pw),
-        set: desc.set,
-      });
-    } catch { /* ignore */ }
-  }
-
   // ---- fingerprinting --------------------------------------------------------------------
   const small = (w, h) => w * h > 0 && w * h <= 400 * 400;
   wrapMethod(pw.HTMLCanvasElement?.prototype, 'toDataURL', function () { if (small(this.width, this.height)) record('canvas.read', `toDataURL ${this.width}x${this.height}`); });
@@ -87,37 +73,8 @@
   wrapMethod(pw.Navigator?.prototype, 'getBattery', function () { record('battery', 'getBattery'); });
   wrapMethod(pw.RTCPeerConnection?.prototype, 'createOffer', function () { record('webrtc', 'createOffer'); });
   wrapMethod(pw.RTCPeerConnection?.prototype, 'createDataChannel', function () { record('webrtc', 'createDataChannel'); });
-  const NAV = ['plugins', 'mimeTypes', 'hardwareConcurrency', 'deviceMemory', 'platform', 'languages', 'webdriver', 'maxTouchPoints', 'connection', 'doNotTrack', 'vendor', 'oscpu', 'buildID', 'productSub', 'pdfViewerEnabled'];
-  for (const prop of NAV) {
-    wrapGetter(pw.Navigator?.prototype, prop, function () {
-      const k = `nav.${prop}`;
-      const n = (apiCalls[k] = (apiCalls[k] || 0) + 1);
-      if (n > 5) return;
-      const s = caller();
-      const set = navProps.get(s) || new Set();
-      set.add(prop);
-      navProps.set(s, set);
-      if (prop === 'hardwareConcurrency') record('navigator.hwc', 'hardwareConcurrency', { always: true });
-      if (set.size >= 6) record('navigator.enum', `${set.size} props: ${[...set].slice(0, 8).join(',')}`, { always: true });
-    });
-  }
-
-  // ---- input capture -----------------------------------------------------------------------
-  const KEY_EVENTS = new Set(['keydown', 'keyup', 'keypress', 'input', 'paste', 'copy', 'beforeinput', 'compositionend']);
-  wrapMethod(pw.EventTarget?.prototype, 'addEventListener', function (a) {
-    const type = String(a[0]);
-    if (type === 'beforeunload') { record('beforeunload', 'beforeunload'); return; }
-    if (!KEY_EVENTS.has(type)) return;
-    const t = this;
-    const isDocLevel = t === pw || t === pw.document || t === pw.document?.body || t === pw.document?.documentElement;
-    const isField = t instanceof pw.HTMLInputElement || t instanceof pw.HTMLTextAreaElement || t instanceof pw.HTMLFormElement;
-    if (isDocLevel || isField) record('listen.keys', `${type}@${isDocLevel ? 'document' : 'field'}`);
-  });
-  wrapGetter(pw.HTMLInputElement?.prototype, 'value', function () {
-    const type = (this.type || '').toLowerCase();
-    const ac = (this.autocomplete || '').toLowerCase();
-    if (type === 'password' || type === 'email' || type === 'tel' || ac.startsWith('cc-')) record('input.read-sensitive', ac.startsWith('cc-') ? 'card' : type);
-  });
+  // Navigator getters, addEventListener and the input value getter are deliberately NOT wrapped:
+  // redefining them is what anti-bot systems detect, and it broke logins/challenges on some sites.
 
   // ---- manipulation ------------------------------------------------------------------------
   wrapMethod(pw.Clipboard?.prototype, 'readText', function () { record('clipboard.read', 'readText', { always: true }); });
@@ -141,45 +98,7 @@
   wrapMethod(pw.WebAssembly, 'instantiate', function () { record('wasm', 'instantiate'); });
   wrapMethod(pw.WebAssembly, 'instantiateStreaming', function () { record('wasm', 'instantiateStreaming'); });
   wrapMethod(pw.WebAssembly, 'compile', function () { record('wasm', 'compile'); });
-  wrapMethod(pw, 'eval', function () { record('eval', 'eval'); });
-  wrapMethod(pw, 'setTimeout', function (a) { if (typeof a[0] === 'string') record('eval', 'setTimeout(string)'); });
-  wrapMethod(pw, 'setInterval', function (a) { if (typeof a[0] === 'string') record('eval', 'setInterval(string)'); });
-
-  // ---- DOM tricks (after load) -------------------------------------------------------------
-  const AUTOFILL = /^(email|tel|tel-national|name|given-name|family-name|street-address|address-line1|address-line2|postal-code|country|organization|cc-number|cc-exp|cc-name|cc-csc|bday|username)$/;
-  const invisible = (el) => {
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    return r.width <= 2 || r.height <= 2 || cs.opacity === '0' || cs.visibility === 'hidden' || r.right < 0 || r.bottom < 0 || r.left > innerWidth + 2000 || cs.clipPath === 'inset(50%)';
-  };
-  function scanDom() {
-    try {
-      const traps = [];
-      document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio])').forEach((el) => {
-        const ac = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).pop();
-        if (ac === 'off' || ac === 'new-password') return;
-        const looks = AUTOFILL.test(ac) || /^(e-?mail|phone|tel|mobile|address|street|zip|postcode|city|cc|card(number)?|firstname|lastname)$/i.test(el.name || '');
-        if (looks && invisible(el) && !el.closest('[hidden],details:not([open])')) traps.push(ac || el.name);
-      });
-      if (traps.length >= 1) dom.set('autofill', { kind: 'autofill-trap', key: traps.join(','), detail: [...new Set(traps)].join(', '), page: location.href });
-      document.querySelectorAll('iframe[src]').forEach((f) => {
-        try {
-          const u = new URL(f.src, location.href);
-          if (u.hostname !== location.hostname && invisible(f)) dom.set('if:' + u.hostname, { kind: 'hidden-iframe', key: u.hostname, detail: u.hostname, page: location.href });
-        } catch { /* */ }
-      });
-      const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
-      if (el && el !== document.body && el !== document.documentElement) {
-        const r = el.getBoundingClientRect();
-        const cs = getComputedStyle(el);
-        if (Number(cs.opacity) < 0.05 && r.width * r.height > innerWidth * innerHeight * 0.8 && cs.pointerEvents !== 'none') {
-          dom.set('overlay', { kind: 'overlay', key: el.tagName + (el.id || ''), detail: `<${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}> opacity ${cs.opacity}`, page: location.href });
-        }
-      }
-      if (dom.size) dirty = true;
-    } catch { /* ignore */ }
-  }
-  window.addEventListener('load', () => { setTimeout(scanDom, 2500); setTimeout(scanDom, 10000); }, { once: true });
+  // eval is NOT wrapped: a wrapper turns direct eval into indirect eval and changes its scope.
 
   // ---- reporting ---------------------------------------------------------------------------
   function flush() {

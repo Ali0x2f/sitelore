@@ -179,6 +179,44 @@
   let lastUrl = location.href;
   setInterval(() => { if (location.href !== lastUrl) { lastUrl = location.href; setTimeout(() => harvest('navigate'), 1500); } }, 1000);
 
+  // ---- DOM tricks: autofill traps, invisible iframes, click-jacking overlays (read-only checks) -------------------------------------------------------------
+  const AUTOFILL = /^(email|tel|tel-national|name|given-name|family-name|street-address|address-line1|address-line2|postal-code|country|organization|cc-number|cc-exp|cc-name|cc-csc|bday|username)$/;
+  const invisible = (el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width <= 2 || r.height <= 2 || cs.opacity === '0' || cs.visibility === 'hidden' || r.right < 0 || r.bottom < 0 || r.left > innerWidth + 2000 || cs.clipPath === 'inset(50%)';
+  };
+  const dom = new Map();
+  function scanDom() {
+    try {
+      const traps = [];
+      document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio])').forEach((el) => {
+        const ac = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).pop();
+        if (ac === 'off' || ac === 'new-password') return;
+        const looks = AUTOFILL.test(ac) || /^(e-?mail|phone|tel|mobile|address|street|zip|postcode|city|cc|card(number)?|firstname|lastname)$/i.test(el.name || '');
+        if (looks && invisible(el) && !el.closest('[hidden],details:not([open])')) traps.push(ac || el.name);
+      });
+      if (traps.length >= 1) dom.set('autofill', { kind: 'autofill-trap', key: traps.join(','), detail: [...new Set(traps)].join(', '), page: location.href });
+      document.querySelectorAll('iframe[src]').forEach((f) => {
+        try {
+          const u = new URL(f.src, location.href);
+          if (u.hostname !== location.hostname && invisible(f)) dom.set('if:' + u.hostname, { kind: 'hidden-iframe', key: u.hostname, detail: u.hostname, page: location.href });
+        } catch { /* */ }
+      });
+      const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      if (el && el !== document.body && el !== document.documentElement) {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        if (Number(cs.opacity) < 0.05 && r.width * r.height > innerWidth * innerHeight * 0.8 && cs.pointerEvents !== 'none') {
+          dom.set('overlay', { kind: 'overlay', key: el.tagName + (el.id || ''), detail: `<${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}> opacity ${cs.opacity}`, page: location.href });
+        }
+      }
+      if (dom.size) browser.runtime.sendMessage({ type: 'watchEvents', frameUrl: location.href, events: [], dom: [...dom.values()] }).catch(() => {});
+    } catch { /* ignore */ }
+  }
+  setTimeout(scanDom, 2500);
+  setTimeout(scanDom, 10000);
+
   // storage changes while the user is on the page (logins, carts, flags): re-snapshot, cheaply
   setInterval(() => sendStorage('interval'), 15000);
   window.addEventListener('pagehide', () => sendStorage('pagehide'));
