@@ -3,60 +3,67 @@ import { LEVEL_LABEL } from '../lib/sketchy.js';
 
 const $ = (id) => document.getElementById(id);
 let origin = null;
+let aiOn = false;
 
 async function currentOrigin() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   try { const u = new URL(tab.url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; }
 }
 
-function stat(label, value) { return h('div', { class: 'stat' }, h('b', {}, value ?? 0), h('span', {}, label)); }
+const fmt = (n) => Number(n || 0).toLocaleString();
+function stat(label, value) { return h('div', { class: 'stat' }, h('span', { class: 'l' }, label), h('span', { class: 'dots' }), h('b', {}, fmt(value))); }
 
 async function render() {
+  aiOn = (await send('aiStatus')).enabled;
+  $('ai').replaceChildren(aiOn ? h('span', { class: 'ok' }, 'on (optional layer)') : h('span', { class: 'muted' }, 'off: local mode'));
+  $('analyze').textContent = aiOn ? '[ ai explain ]' : '[ ai: off ]';
   if (!origin) {
-    $('origin').textContent = 'Not a web page';
-    $('toggle').disabled = true;
-    for (const id of ['scan', 'analyze']) $(id).disabled = true;
+    $('origin').textContent = 'not a web page';
+    $('state').textContent = '—';
+    for (const id of ['toggle', 'scan', 'hunt', 'analyze']) $(id).disabled = true;
     return;
   }
   const st = await send('getStatus', { origin });
-  $('origin').textContent = origin;
+  $('origin').textContent = origin.replace(/^https?:\/\//, '');
   $('toggle').checked = st.enabled;
-  $('state').textContent = st.enabled ? '● Capturing: reload the page to catch everything' : 'Capture is off for this site';
-  const live = st.live || { total: 0, byCategory: {} };
+  $('state').replaceChildren(st.enabled ? h('span', { class: 'ok cursor' }, '● recording') : h('span', { class: 'muted' }, '○ off: flip the switch, then reload'));
+  const site = st.site || {};
+  const hosts = Object.values(site.hosts || {});
   $('stats').replaceChildren(
-    stat('requests', st.site?.requestCount ?? live.total),
+    stat('requests', site.requestCount ?? st.live?.total),
     stat('endpoints', st.endpointCount),
+    stat('hosts', hosts.length),
+    stat('third-party hosts', hosts.filter((x) => x.thirdParty).length),
     stat('findings', st.findingCount),
   );
-  const sk = st.site?.sketchyScore;
+  const sk = site.sketchyScore;
   $('sketchy').hidden = !sk;
   if (sk) {
     $('sketchy').className = `sketchy ${sk.level}`;
-    $('sketchy').replaceChildren(h('span', {}, `🛡 ${LEVEL_LABEL[sk.level]}`), h('b', {}, `${sk.score}/100 · ${sk.count} signals`));
+    $('sketchy').replaceChildren(h('span', {}, `🛡 ${LEVEL_LABEL[sk.level]}`), h('b', {}, `${sk.score}/100`));
   }
-  const cats = st.site?.categories || live.byCategory || {};
-  $('cats').replaceChildren(...Object.entries(cats).sort((a, b) => b[1] - a[1])
+  const cats = site.categories || st.live?.byCategory || {};
+  $('cats').replaceChildren(...Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 10)
     .map(([c, n]) => h('span', { class: `pill ${c}` }, `${c} ${n}`)));
 }
 
 function flash(text) { $('msg').textContent = text; }
 
-$('toggle').addEventListener('change', async (e) => {
-  await send('toggleCapture', { origin, on: e.target.checked });
-  render();
-});
+async function act(label, type, done) {
+  flash(`› ${label}…`);
+  try { const r = await send(type, { origin }); flash('› ' + (r.message || done(r))); render(); }
+  catch (e) { flash('⚠ ' + e.message); }
+}
+
+$('toggle').addEventListener('change', async (e) => { await send('toggleCapture', { origin, on: e.target.checked }); render(); });
 $('sketchy').addEventListener('click', () => send('openDashboard', { origin }).then(() => window.close()));
 $('dash').addEventListener('click', () => send('openDashboard', { origin }).then(() => window.close()));
 $('opts').addEventListener('click', (e) => { e.preventDefault(); browser.runtime.openOptionsPage(); });
-$('scan').addEventListener('click', async () => {
-  flash('Scanning JS bundles…');
-  try { const r = await send('scanJS', { origin }); flash(`Found ${r.found} endpoint strings (${r.newEndpoints} new) in ${r.scripts} scripts`); render(); }
-  catch (e) { flash('⚠ ' + e.message); }
-});
-$('analyze').addEventListener('click', async () => {
-  flash('Analyzing… (watch the dashboard for progress)');
-  try { const r = await send('analyze', { origin }); flash(`Analyzed ${r.analyzed} endpoints · ~${r.tokens} tokens`); }
-  catch (e) { flash('⚠ ' + e.message); }
+$('scan').addEventListener('click', () => act('scanning js bundles', 'scanJS', (r) => `${r.newEndpoints} new endpoints`));
+$('hunt').addEventListener('click', () => act('searching for hidden things', 'findHidden', (r) => `${r.findings} findings`));
+$('analyze').addEventListener('click', () => {
+  if (!aiOn) { flash('› AI is optional and off. Enable it in settings if you want explanations.'); return; }
+  act('asking the AI', 'analyze', (r) => `${r.analyzed} endpoints explained`);
 });
 browser.runtime.onMessage.addListener((m) => { if (m.type === 'kbUpdated' && m.origin === origin) render(); });
 

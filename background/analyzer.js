@@ -23,7 +23,15 @@ Output JSON:
  "leads":[{"title":"short","detail":"why interesting: hidden/undocumented endpoints, unused fields, feeds, admin/debug routes, data exposure","severity":"high|medium|low|info","evidence":"endpoint or field"}]}
 Leads are for authorised security review and content discovery; only list things grounded in the input.`;
 
+export const AI_OFF_MESSAGE = 'AI is off. Everything else in Sitelore works without it. To add AI explanations, pick a provider in Settings.';
+
+export async function aiEnabled() {
+  const s = await getSettings();
+  return !!s.llm.bulkProvider && s.llm.bulkProvider !== 'none';
+}
+
 function providerFor(settings, tier) {
+  if (!settings.llm.bulkProvider || settings.llm.bulkProvider === 'none') throw new Error(AI_OFF_MESSAGE);
   const name = (tier === 'synth' && settings.llm.synthProvider) || settings.llm.bulkProvider;
   const cfg = settings.llm.providers[name];
   if (!cfg) throw new Error(`Provider "${name}" is not configured`);

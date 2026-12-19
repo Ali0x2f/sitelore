@@ -57,6 +57,7 @@ export const handlers = {
   watchEvents: (ctx) => sketchy.handleWatch(ctx),
   detectSketchy: (ctx) => sketchy.detect(ctx),
   getSketchy: (ctx) => sketchy.getSketchy(ctx),
+  aiStatus: async () => ({ enabled: await analyzer.aiEnabled() }),
   estimate: (ctx) => analyzer.estimate(ctx),
   analyze: (ctx) => analyzer.analyze(ctx),
   chat: (ctx) => analyzer.chat(ctx),

@@ -4,11 +4,14 @@
 
 ### 🕵️ Learn the hidden lore of any website: map every request, API endpoint and JSON payload into a local AI knowledge base.
 
-**Sitelore** is a free, open-source **Firefox extension** for **API endpoint discovery**, **hidden parameter finding** and **website reconnaissance**.
+**SiteLore** is a free, open-source **Firefox extension** for **API endpoint discovery**, **hidden parameter finding** and **website reconnaissance**.
 It watches the traffic your browser already makes, reverse-engineers what every endpoint does with **AI (Ollama, DeepSeek, Gemini, OpenAI or Claude)**,
 and surfaces what the page **doesn't show you**: unused fields, undocumented routes, feeds, source maps and leaked keys.
 
+> **🔌 No AI required.** Out of the box SiteLore runs **100% locally**. It captures every request, organizes every endpoint, computes the stats, finds hidden content and flags sketchy behavior, all without a model. AI is an **optional** layer that adds plain-English explanations and chat.
+
 [![Firefox](https://img.shields.io/badge/Firefox-Extension-FF7139?logo=firefoxbrowser&logoColor=white)](#-install-in-30-seconds)
+[![AI optional](https://img.shields.io/badge/AI-optional-9ccf6b)](#-no-ai-no-problem)
 [![License: MIT](https://img.shields.io/badge/License-MIT-8b5cf6.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-22d3ee.svg)](#-contributing)
 [![Ollama](https://img.shields.io/badge/Ollama-local%20LLM-000?logo=ollama&logoColor=white)](#-ai-providers)
@@ -18,24 +21,62 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 [![No build step](https://img.shields.io/badge/build-none%2C%20plain%20JS-success)](#-architecture)
 [![GitHub stars](https://img.shields.io/github/stars/Ali0x2f/sitelore?style=social)](https://github.com/Ali0x2f/sitelore/stargazers)
 
-[Install](#-install-in-30-seconds) · [Features](#-features) · [How it works](#-how-it-works) · [Token savings](#-built-to-save-tokens) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
+[Install](#-install-in-30-seconds) · [No AI needed](#-no-ai-no-problem) · [Features](#-features) · [How it works](#-how-it-works) · [Token savings](#-built-to-save-tokens) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
 
 <!-- Record a demo: browse a site with capture on → open the dashboard → Analyze → Find hidden. Save as docs/demo.gif -->
-<!-- <img src="docs/demo.gif" alt="Sitelore demo" width="860"> -->
+<!-- <img src="docs/demo.gif" alt="SiteLore demo" width="860"> -->
 
 </div>
 
 ---
 
-## ✨ Why Sitelore?
+## ✨ Why SiteLore?
 
+- 🔌 **Works without AI.** Everything except the explanations and chat runs locally. Add Ollama, DeepSeek, Gemini, OpenAI or Claude only if you want them.
+- 🗂️ **Every endpoint organized.** A path tree grouped by API area, with hits, status mix, methods, sources, auth and JSON schemas, plus site-wide stats.
 - 🧭 **See the whole site, not just JSON.** Every request is logged and classified: documents, XHR/fetch, GraphQL, websockets, scripts, images, fonts, beacons, trackers and redirects. You get a picture of the site's **architecture, tech stack, hosts and third parties**.
 - 🧠 **AI explains every endpoint.** *"`GET /api/v2/orders/{id}` returns an order with line items for the order-history page; `customer.email` and `internal_notes` are never shown in the UI."*
 - 🕵️ **Find what's hidden.** API fields that never render, endpoints only referenced in JS bundles, `robots.txt` secrets, sitemap pages you never visited, hidden inputs and links, HTML comments, RSS/Atom/JSON feeds, source maps and masked keys.
 - 🛡️ **Catch sketchy behavior.** A 0–100 *sketchiness score* for every site, built from what its scripts actually do in your browser.
-- 💸 **Light on tokens.** Raw traffic never goes to the AI. Sitelore sends deduplicated, **one-line schema sketches**, caches every answer and only re-analyzes endpoints that changed.
+- 💸 **Light on tokens.** Raw traffic never goes to the AI. SiteLore sends deduplicated, **one-line schema sketches**, caches every answer and only re-analyzes endpoints that changed.
 - 🔒 **Local-first and private.** Everything lives in your browser's IndexedDB. Run it 100% offline with **Ollama**. Secrets are redacted before any prompt leaves your machine.
 - ⚡ **Zero build.** Plain JavaScript ES modules. Clone it, load it, done.
+
+## 🔌 No AI? No problem
+
+SiteLore is a recon tool first and an AI tool second. With the default **AI: None** setting:
+
+| Feature | Needs AI? |
+|---|:-:|
+| Capture every request, redirects, auth kinds, headers | ❌ |
+| Endpoint map: templates, path tree, hits, statuses, methods, sources | ❌ |
+| Site stats: request mix, hosts, third parties, tech stack, assets, cookies | ❌ |
+| JSON schema inference and inline state harvesting | ❌ |
+| JS scan, robots.txt, sitemap, prober | ❌ |
+| Hidden-content finder | ❌ |
+| Sketchy-behavior detector and score | ❌ |
+| JSON / Markdown export | ❌ |
+| Plain-English endpoint explanations and site summary | ✅ optional |
+| "Ask the KB" chat | ✅ optional |
+
+What the local endpoint map and stats look like (illustrative):
+
+```text
+› sitelore ~ https://shop.example                          ● local mode (no AI)
+─────────────────────────────────◆─────────────────────────────────
+ totals      endpoints 96 · hits 1,284 · json schemas 61 · third-party 14
+ category    api 41 · graphql 7 · auth 5 · feed 2 · inline 9 · other 32
+ responses   2xx 1,190 · 3xx 44 · 4xx 47 · 5xx 3
+ auth seen   bearer 38 · cookie 52 · none 6
+
+ ▸ /api/v2                 api  graphql        2xx·806 4xx·12     38 ep · 812 hits
+     GET   /api/v2/products/{id}           api   312  200          {…}
+     GET   /api/v2/products?page&sort      api   201  200          {…}
+     POST  /api/v2/cart/items              api    44  201 422      {…}
+ ▸ /graphql                graphql         2xx·188            7 ep · 188 hits
+     POST  /graphql#GetProduct             graphql 96 200          {…}
+ ▸ /auth                   auth            2xx·21 4xx·3       5 ep · 24 hits
+```
 
 ## 🚀 Features
 
@@ -54,6 +95,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 | 🛡️ | **Sketchy-behavior detector** | Fingerprinting, session replay, keystroke listeners, PII sent to third parties, local-network probing, miners, autofill traps, clipboard and back-button tricks, obfuscated code, plus a 0–100 score |
 | 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
 | 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
+| 🖥️ | **Terminal-style UI** | Monospace dashboard with gold dark-fantasy accents, an endpoint path tree, stats strips and keyboard-friendly filters |
 | 📤 | **Export** | Full KB as JSON (import it on another machine) or a shareable **Markdown report** |
 
 ## 🛠 Install in 30 seconds
@@ -66,11 +108,11 @@ git clone https://github.com/Ali0x2f/sitelore.git
 2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
 3. Pin the 📜 icon, open any site, switch **capture on** in the popup and reload the page.
 
-> Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with Sitelore loaded.
+> Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
 
 ## 🧑‍💻 Usage
 
-1. **Capture.** Turn Sitelore on for a site and browse normally. Every request flows into the knowledge base live.
+1. **Capture.** Turn SiteLore on for a site and browse normally. Every request flows into the knowledge base live.
 2. **Scan.** 🔎 *Scan JS* pulls endpoints out of the site's own bundles, `robots.txt` and the sitemap.
 3. **Find hidden.** 🕵 *Find hidden* runs the local heuristics. No AI and no network needed.
 4. **Analyze.** 🧠 *Analyze* shows a token estimate first, then explains new/changed endpoints and writes a site summary with leads.
@@ -112,7 +154,7 @@ Every finding has a severity. The score caps each category so one noisy area can
 
 ## 💸 Built to save tokens
 
-Most "AI + traffic" tools paste raw JSON into a prompt and burn thousands of tokens per request. Sitelore does the heavy lifting **locally** and sends the model only a distilled view:
+Most "AI + traffic" tools paste raw JSON into a prompt and burn thousands of tokens per request. SiteLore does the heavy lifting **locally** and sends the model only a distilled view:
 
 | Technique | Effect |
 |---|---|
@@ -131,11 +173,12 @@ Most "AI + traffic" tools paste raw JSON into a prompt and burn thousands of tok
 
 ## 🤖 AI providers
 
-Configure them in **Settings** (keys stay in `browser.storage.local` and are never exported).
+AI is **optional and off by default**. Configure a provider in **Settings** (keys stay in `browser.storage.local` and are never exported).
 
 | Provider | Key | Default model | Notes |
 |---|---|---|---|
-| **Ollama** (local) | none | `llama3.1:8b` | 100% offline. Sitelore strips the `Origin` header for localhost, so **no `OLLAMA_ORIGINS` setup** is needed |
+| **None** (default) | none | — | 100% local mode: everything except explanations and chat |
+| **Ollama** (local) | none | `llama3.1:8b` | 100% offline. SiteLore strips the `Origin` header for localhost, so **no `OLLAMA_ORIGINS` setup** is needed |
 | **DeepSeek** | ✅ | `deepseek-chat` | OpenAI-compatible endpoint, very cheap for bulk passes |
 | **Google Gemini** | ✅ | `gemini-2.5-flash` | JSON mode via `responseMimeType` |
 | **OpenAI-compatible** | optional | `gpt-4o-mini` | Works with OpenAI, OpenRouter, LM Studio, vLLM, Groq, Together… (just change the base URL) |
@@ -154,7 +197,7 @@ Every provider has a **Test** button. Models are just text fields, so use whatev
 
 ## ⚖️ Responsible use
 
-Sitelore is **passive by default**: it records traffic your own browser already makes. *Scan JS* fetches public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
+SiteLore is **passive by default**: it records traffic your own browser already makes. *Scan JS* fetches public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
 Only use active features on sites **you own or are explicitly authorised to test** (e.g. within a bug bounty program's scope). You are responsible for how you use this tool.
 
 ## 🏛 Architecture
@@ -205,7 +248,7 @@ Keep `lib/` pure and covered by `node --test`.
 
 ## ⭐ Star history
 
-If Sitelore helped you find something cool, **give it a star**. It really helps others discover the project.
+If SiteLore helped you find something cool, **give it a star**. It really helps others discover the project.
 
 [![Star History Chart](https://api.star-history.com/svg?repos=Ali0x2f/sitelore&type=Date)](https://star-history.com/#Ali0x2f/sitelore&Date)
 

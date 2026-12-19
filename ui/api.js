@@ -29,3 +29,12 @@ export function timeAgo(ts) {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   return `${Math.round(s / 86400)}d ago`;
 }
+
+/** Souls-style centred announcement: loreBanner('LORE ACQUIRED', '42 endpoints explained'). */
+export function loreBanner(title, sub = '') {
+  const el = h('div', { class: 'lore-banner' }, h('span', { class: 'lore-title' }, title), sub ? h('small', {}, sub) : null);
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => el.classList.remove('show'), 2600);
+  setTimeout(() => el.remove(), 3400);
+}

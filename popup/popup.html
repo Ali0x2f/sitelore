@@ -7,21 +7,31 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img src="../icons/icon.svg" alt=""> <b>Sitelore</b></div>
+    <div class="brand"><img src="../icons/icon.svg" alt=""><span class="lore-title">SiteLore</span></div>
     <label class="switch" title="Capture this site"><input type="checkbox" id="toggle"><span></span></label>
   </header>
-  <div id="origin" class="origin mono">—</div>
-  <div id="state" class="muted small"></div>
-  <section class="stats" id="stats"></section>
+  <div class="ornament"><i></i></div>
+
+  <div class="term">
+    <div class="row"><span class="k">site</span><span id="origin" class="v">—</span></div>
+    <div class="row"><span class="k">capture</span><span id="state" class="v">—</span></div>
+    <div class="row"><span class="k">ai</span><span id="ai" class="v">—</span></div>
+  </div>
+
+  <div class="stats" id="stats"></div>
   <div id="sketchy" class="sketchy" hidden></div>
-  <section class="cats" id="cats"></section>
-  <section class="actions">
-    <button id="scan" title="Fetch the site's JS bundles and extract endpoints">🔎 Scan JS</button>
-    <button id="analyze" title="Ask the AI to explain the endpoints">🧠 Analyze</button>
-    <button id="dash" class="primary">📊 Open dashboard</button>
-  </section>
-  <div id="msg" class="muted small"></div>
-  <footer><a href="#" id="opts">Settings</a> · <a href="https://github.com/Ali0x2f/sitelore" target="_blank">GitHub</a></footer>
+  <div class="cats" id="cats"></div>
+
+  <div class="actions">
+    <button id="scan" title="Extract endpoints from JS bundles, robots.txt and the sitemap (no AI)">[ scan js ]</button>
+    <button id="hunt" title="Run the local hidden-content finder (no AI)">[ find hidden ]</button>
+    <button id="analyze" title="Optional: explain endpoints with an AI model">[ ai explain ]</button>
+    <button id="dash" class="primary">[ open the lore ▸ ]</button>
+  </div>
+  <div id="msg" class="msg muted"></div>
+
+  <div class="offline-note"><b>● no AI needed.</b> Capture, endpoint map, stats, hidden finder and sketchy detector all run locally. AI only adds explanations.</div>
+  <footer><a href="#" id="opts">settings</a><span class="dim">·</span><a href="https://github.com/Ali0x2f/sitelore" target="_blank">github</a></footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

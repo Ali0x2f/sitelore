@@ -8,7 +8,8 @@ export const DEFAULTS = {
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
   llm: {
-    bulkProvider: 'ollama',   // cheap/local tier: per-endpoint passes
+    bulkProvider: 'none',     // 'none' = no AI at all (default). Sitelore is fully useful without it.
+                              // Otherwise the cheap/local tier for per-endpoint passes.
     synthProvider: '',        // optional strong tier: site synthesis + chat ('' = same as bulk)
     maxTokensPerRun: 60000,
     batchTokens: 3500,

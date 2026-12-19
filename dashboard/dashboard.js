@@ -1,4 +1,5 @@
-import { send, h, timeAgo } from '../ui/api.js';
+import { send, h, timeAgo, loreBanner } from '../ui/api.js';
+import { groupKey } from '../lib/compact.js';
 import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate } from '../lib/util.js';
 import { markdownReport } from '../lib/report.js';
@@ -6,7 +7,7 @@ import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
-const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '' };
+const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false };
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -26,7 +27,7 @@ function renderSites() {
 async function selectSite(origin) {
   state.origin = origin;
   renderSites();
-  if (!origin) { $('siteTitle').textContent = 'Pick a site'; $('view').replaceChildren(emptyState()); return; }
+  if (!origin) { $('siteTitle').textContent = 'pick a site'; $('view').replaceChildren(emptyState()); return; }
   await refresh();
 }
 
@@ -41,9 +42,10 @@ async function refresh() {
 }
 
 function emptyState() {
-  return h('div', { class: 'empty' }, h('b', {}, '📜 Welcome to Sitelore'),
-    'Turn capture on for a site from the toolbar popup, browse around, then come back here. ',
-    'Every request, endpoint and JSON payload will be mapped into a local knowledge base.');
+  return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Seek the lore'),
+    h('p', {}, '› Open the toolbar popup on any site, flip capture on and browse. Every request, endpoint and JSON payload is mapped into a local knowledge base.'),
+    h('div', { class: 'ornament' }, h('i')),
+    h('p', { class: 'offline-note' }, h('b', {}, '● No AI needed. '), 'Capture, classification, the endpoint map, stats, the hidden finder, the sketchy detector and exports all run locally in your browser. AI is an optional layer that adds explanations.'));
 }
 
 // ---------------------------------------------------------------- views
@@ -69,7 +71,9 @@ const views = {
         sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
         sum.features?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Feature'), h('th', {}, 'Endpoints')),
           ...sum.features.map((f) => h('tr', {}, h('td', {}, f.name), h('td', { class: 'url' }, (f.endpoints || []).join('\n'))))) : null)
-        : h('div', { class: 'card wide muted' }, 'No AI summary yet. Click 🧠 Analyze (only new or changed endpoints are sent, as compact schema sketches).'),
+        : h('div', { class: 'card wide local-banner' }, h('span', { class: 'lore-title', style: 'font-size:15px' }, 'Local lore'),
+            h('span', {}, h('b', {}, '● Built 100% locally, no AI used. '), 'Everything on this page comes from your own traffic and local analysis. ',
+              state.aiOn ? 'Click [ ai explain ] to add plain-English explanations (only new or changed endpoints are sent, as compact sketches).' : 'AI is off. That is fine: it only adds explanations, and you can enable it in settings.')),
       h('div', { class: 'card wide' }, h('h3', {}, 'Request mix'),
         h('div', { class: 'bar' }, ...cats.map(([c, n]) => h('i', { style: `width:${(n / total) * 100}%;background:${COLORS[c] || '#888'}`, title: `${c}: ${n}` }))),
         h('div', { class: 'legend' }, ...cats.map(([c, n]) => h('span', { style: `--c:${COLORS[c] || '#888'}` }, `${c} ${n}`)))),
@@ -95,22 +99,47 @@ const views = {
       .filter((e) => !state.catFilter || e.category === state.catFilter)
       .filter((e) => !q || `${e.method} ${e.template} ${e.ai?.purpose || ''} ${e.schema ? keyPaths(e.schema).join(' ') : ''}`.toLowerCase().includes(q))
       .sort((a, b) => b.hits - a.hits);
+    const row = (e) => h('tr', { class: 'click', onclick: () => openEndpoint(e) },
+      h('td', { class: 'mono' }, e.method),
+      h('td', { class: 'url' }, e.template, e.thirdParty ? h('span', { class: 'dim' }, ' (3rd)') : null),
+      h('td', {}, h('span', { class: `pill ${e.category}` }, e.category)),
+      h('td', {}, e.hits),
+      h('td', {}, ...Object.keys(e.statuses || {}).map((st) => h('span', { class: `st${String(st)[0]}` }, st + ' '))),
+      h('td', { class: 'muted' }, e.sources.join(', ')),
+      h('td', {}, e.schema ? h('span', { class: 'ok', title: 'JSON schema captured' }, '{…}') : h('span', { class: 'dim' }, '—')),
+      h('td', {}, truncate(e.ai?.purpose || '', 110)));
+    const head = h('tr', {}, ...['method', 'endpoint', 'cat', 'hits', 'status', 'source', 'json', 'ai note (optional)'].map((t) => h('th', {}, t)));
+    let body;
+    if (state.epView === 'tree') {
+      const groups = {};
+      for (const e of list) (groups[groupKey(e)] ||= []).push(e);
+      const entries = Object.entries(groups).map(([k, eps]) => [k, eps, eps.reduce((n, e) => n + e.hits, 0)]).sort((a, b) => b[2] - a[2]);
+      body = h('div', {}, ...entries.map(([key, eps, hits]) => {
+        const st = {};
+        for (const e of eps) for (const [code, n] of Object.entries(e.statuses || {})) { const c = /^\d/.test(code) ? code[0] + 'xx' : 'err'; st[c] = (st[c] || 0) + n; }
+        const catSet = [...new Set(eps.map((e) => e.category))];
+        return h('details', { class: 'group', open: entries.length <= 6 || !!q },
+          h('summary', {},
+            h('span', { class: 'path' }, key),
+            h('span', { class: 'chips' }, ...catSet.slice(0, 4).map((c) => h('span', { class: `pill ${c}` }, c))),
+            h('span', {}, ...Object.entries(st).map(([c, n]) => h('span', { class: `st${c[0] === 'e' ? 'err' : c[0]}` }, `${c}·${n} `))),
+            h('span', { class: 'muted' }, `${eps.length} ep · ${hits} hits`)),
+          h('table', {}, head.cloneNode(true), ...eps.map(row)));
+      }));
+    } else {
+      body = h('table', {}, head, ...list.map(row));
+    }
     return h('div', {},
+      endpointStats(list),
       h('div', { class: 'toolbar' },
-        h('input', { placeholder: 'Search templates, JSON keys, AI notes…', value: state.filter, oninput: (e) => { state.filter = e.target.value; rerenderKeepFocus(e.target); } }),
+        h('input', { placeholder: '› search templates, json keys, notes…', value: state.filter, oninput: (e) => { state.filter = e.target.value; rerenderKeepFocus(e.target); } }),
         h('select', { onchange: (e) => { state.catFilter = e.target.value; renderView(); } },
-          h('option', { value: '' }, 'All categories'), ...cats.map((c) => h('option', { value: c, selected: c === state.catFilter }, c))),
+          h('option', { value: '' }, 'all categories'), ...cats.map((c) => h('option', { value: c, selected: c === state.catFilter }, c))),
+        h('span', { class: 'seg' },
+          h('button', { class: state.epView === 'tree' ? 'on' : '', onclick: () => { state.epView = 'tree'; renderView(); } }, 'tree'),
+          h('button', { class: state.epView === 'list' ? 'on' : '', onclick: () => { state.epView = 'list'; renderView(); } }, 'list')),
         h('span', { class: 'muted' }, `${list.length} endpoints`)),
-      h('table', {},
-        h('tr', {}, ...['Method', 'Endpoint', 'Cat', 'Hits', 'Status', 'Source', 'AI purpose'].map((t) => h('th', {}, t))),
-        ...list.map((e) => h('tr', { class: 'click', onclick: () => openEndpoint(e) },
-          h('td', { class: 'mono' }, e.method),
-          h('td', { class: 'url' }, e.template, e.thirdParty ? h('span', { class: 'muted' }, ' (3rd)') : null),
-          h('td', {}, h('span', { class: `pill ${e.category}` }, e.category)),
-          h('td', {}, e.hits),
-          h('td', {}, ...Object.keys(e.statuses || {}).map((s) => h('span', { class: `st${String(s)[0]}` }, s + ' '))),
-          h('td', { class: 'muted' }, e.sources.join(', ')),
-          h('td', {}, truncate(e.ai?.purpose || '', 120))))));
+      body);
   },
 
   async requests() {
@@ -191,6 +220,9 @@ const views = {
   },
 
   async ask() {
+    if (!state.aiOn) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'The oracle sleeps'),
+      h('p', {}, '› Chatting with the knowledge base is the one feature that needs an AI model. Everything else in SiteLore works without one.'),
+      h('button', { class: 'primary', onclick: () => browser.runtime.openOptionsPage() }, '[ enable AI in settings ]'));
     const chat = (await send('getChat', { origin: state.origin }).catch(() => null)) || { messages: [] };
     const box = h('div', { class: 'chat', id: 'chatLog' }, ...chat.messages.map((m) => h('div', { class: `msg ${m.role}` }, m.content)));
     if (!chat.messages.length) box.append(h('div', { class: 'muted' }, 'Ask anything about this site: "Which endpoint returns user profiles?", "Is there an admin API?", "Where are the RSS feeds?", "What data does the search endpoint leak?". Only the most relevant KB lines are sent.'));
@@ -210,6 +242,25 @@ const views = {
       h('div', { class: 'muted', style: 'margin-top:6px' }, 'Ctrl+Enter to send · ', h('a', { href: '#', onclick: async (e) => { e.preventDefault(); await send('clearChat', { origin: state.origin }); renderView(); } }, 'clear chat')));
   },
 };
+
+/** Stats strip over the (filtered) endpoint list: built locally, no AI. */
+function endpointStats(list) {
+  const count = (fn) => { const m = {}; for (const e of list) for (const k of [].concat(fn(e))) m[k] = (m[k] || 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const statusCls = {};
+  let hits = 0;
+  for (const e of list) {
+    hits += e.hits || 0;
+    for (const [code, n] of Object.entries(e.statuses || {})) { const c = /^\d/.test(code) ? code[0] + 'xx' : 'errors'; statusCls[c] = (statusCls[c] || 0) + n; }
+  }
+  const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.slice(0, 6).map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
+  return h('div', { class: 'strip' },
+    cell('totals', [['endpoints', list.length], ['total hits', hits], ['with json schema', list.filter((e) => e.schema).length], ['third-party', list.filter((e) => e.thirdParty).length], ['ai-explained', list.filter((e) => e.ai).length]]),
+    cell('by category', count((e) => e.category)),
+    cell('by method', count((e) => e.method)),
+    cell('by source', count((e) => e.sources)),
+    cell('responses', Object.entries(statusCls).sort()),
+    cell('auth seen', count((e) => (e.auth?.length ? e.auth : ['none']))));
+}
 
 function card(title, ...body) { return h('div', { class: 'card' }, h('h3', {}, title), ...body); }
 
@@ -283,6 +334,8 @@ async function runAction(btn, type, extra = {}) {
   try {
     const r = await send(type, { origin: state.origin, ...extra });
     showProgress(1, 1, r?.message || 'Done');
+    const titles = { scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ' };
+    if (titles[type]) loreBanner(titles[type], r?.message || '');
     await refresh();
     return r;
   } catch (e) {
@@ -306,8 +359,10 @@ $('probeBtn').onclick = (e) => {
   if (!confirm('Probe sends GET requests to endpoints discovered in JS but never seen in traffic (same origin, rate-limited).\nOnly do this on sites you own or are authorised to test. Continue?')) return;
   runAction(e.currentTarget, 'probe');
 };
+$('sketchBtn').onclick = (e) => runAction(e.currentTarget, 'detectSketchy').then(() => { state.tab = 'sketchy'; renderView(); });
 $('analyzeBtn').onclick = async (e) => {
   if (!state.origin) return;
+  if (!state.aiOn) { showProgress(1, 1, 'AI is optional and currently off. Everything else works without it. Enable a provider in settings to add explanations.'); return; }
   try {
     const est = await send('estimate', { origin: state.origin });
     if (!est.pending) { if (!confirm('Every endpoint is already analyzed (cached). Re-run the site summary only?')) return; }
@@ -355,5 +410,8 @@ browser.runtime.onMessage.addListener((m) => {
   if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) loadSites();
 });
 
+state.aiOn = (await send('aiStatus')).enabled;
+$('aiState').replaceChildren(state.aiOn ? h('span', {}, h('b', {}, '● ai: on'), ' (optional layer)') : h('span', {}, h('b', {}, '● local mode'), ' (no AI needed)'));
+$('analyzeBtn').textContent = state.aiOn ? '[ ai explain ]' : '[ ai: off ]';
 await loadSites();
 await selectSite(decodeURIComponent(location.hash.slice(1)) || state.sites[0]?.origin || null);

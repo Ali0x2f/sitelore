@@ -39,7 +39,7 @@ function readRow(row) {
 async function load() {
   [settings, providers] = await Promise.all([send('getSettings'), send('listProviders')]);
   const opts = (sel, withNone) => [
-    ...(withNone ? [h('option', { value: '' }, 'Same as bulk tier')] : []),
+    ...(withNone ? [h('option', { value: '' }, 'Same as bulk tier')] : [h('option', { value: 'none', selected: !sel || sel === 'none' }, 'None: 100% local, no AI')]),
     ...Object.entries(providers).map(([k, v]) => h('option', { value: k, selected: sel === k }, v.label)),
   ];
   $('bulkProvider').replaceChildren(...opts(settings.llm.bulkProvider));

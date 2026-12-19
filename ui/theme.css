@@ -1,38 +1,103 @@
+/* Sitelore theme: a terminal in a dark-fantasy crypt. Monospace everywhere, gold serif titles,
+   ember glow, ornamental dividers. Dark only, on purpose. */
 :root {
-  --bg: #0b0d12; --panel: #12151d; --panel2: #181c26; --border: #252a36;
-  --text: #e6e8ee; --muted: #8b93a7; --accent: #8b5cf6; --accent2: #22d3ee;
-  --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --radius: 10px;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bg: #090807; --bg2: #0d0c0a; --panel: #12100d; --panel2: #191612; --border: #2b251a; --border2: #3d3423;
+  --text: #e9e0c9; --muted: #8b8069; --dim: #5d5546;
+  --gold: #d6aa52; --gold2: #f3d58b; --gold3: #8a6a2c;
+  --accent: var(--gold); --accent2: #7fc8c2;
+  --ok: #9ccf6b; --warn: #e8a33d; --bad: #e0624f;
+  --radius: 4px;
+  --mono: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --serif: Cinzel, "Trajan Pro", "Cormorant SC", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --glow: 0 0 12px rgba(214, 170, 82, .25);
   color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #f7f7fb; --panel: #ffffff; --panel2: #f1f2f7; --border: #e2e4ec; --text: #161a24; --muted: #5d6476; color-scheme: light; }
-}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-button, .btn {
-  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 12px; cursor: pointer; transition: border-color .15s, background .15s;
+html { background: var(--bg); }
+body {
+  margin: 0; color: var(--text); font: 12.5px/1.55 var(--mono);
+  background:
+    radial-gradient(1200px 500px at 15% -10%, rgba(214,170,82,.07), transparent 60%),
+    radial-gradient(900px 400px at 100% 110%, rgba(127,200,194,.04), transparent 60%),
+    var(--bg);
 }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.primary:hover { filter: brightness(1.1); }
-button:disabled { opacity: .5; cursor: default; }
-input, select, textarea {
-  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 10px;
+/* faint CRT scanlines */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100;
+  background: repeating-linear-gradient(to bottom, rgba(255,255,255,.012) 0 1px, transparent 1px 3px);
 }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+::selection { background: rgba(214,170,82,.35); color: #fff; }
+a { color: var(--gold2); text-decoration: none; }
+a:hover { text-decoration: underline; }
 code, pre, .mono { font-family: var(--mono); font-size: 12px; }
 .muted { color: var(--muted); }
-.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--panel2); border: 1px solid var(--border); }
-.pill.api { color: #a78bfa; } .pill.graphql { color: #f472b6; } .pill.auth { color: #fbbf24; }
-.pill.feed { color: #34d399; } .pill.websocket { color: #22d3ee; } .pill.tracker, .pill.beacon { color: #f87171; }
-.pill.document { color: #60a5fa; } .pill.script { color: #facc15; }
+.dim { color: var(--dim); }
+
+/* gold serif title: the "souls" touch */
+.lore-title {
+  font-family: var(--serif); font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+  background: linear-gradient(180deg, #fff3c4 0%, #e3b75a 50%, #8a6424 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 6px rgba(214,170,82,.35));
+}
+/* ornamental divider: ───◆─── */
+.ornament { display: flex; align-items: center; gap: 8px; color: var(--gold3); margin: 10px 0; }
+.ornament::before, .ornament::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--gold3), transparent); }
+.ornament i { width: 7px; height: 7px; transform: rotate(45deg); border: 1px solid var(--gold); background: var(--bg); box-shadow: var(--glow); }
+/* terminal prompt prefix */
+.prompt::before { content: "› "; color: var(--gold); }
+.cursor::after { content: "▌"; color: var(--gold); animation: blink 1.1s steps(1) infinite; margin-left: 2px; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* buttons: bracketed terminal commands */
+button, .btn {
+  font: inherit; font-size: 12px; color: var(--text); background: transparent; border: 1px solid var(--border2);
+  border-radius: var(--radius); padding: 5px 11px; cursor: pointer; letter-spacing: .03em;
+  transition: border-color .15s, color .15s, box-shadow .15s, background .15s;
+}
+button:hover { border-color: var(--gold); color: var(--gold2); box-shadow: var(--glow); }
+button.primary { background: linear-gradient(180deg, rgba(214,170,82,.18), rgba(214,170,82,.06)); border-color: var(--gold3); color: var(--gold2); }
+button.primary:hover { border-color: var(--gold2); }
+button:disabled { opacity: .45; cursor: default; box-shadow: none; }
+input, select, textarea {
+  font: inherit; color: var(--text); background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 5px 9px;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold3); box-shadow: var(--glow); }
+input::placeholder, textarea::placeholder { color: var(--dim); }
+
+/* pills = terminal tags */
+.pill { display: inline-block; padding: 0 7px; border-radius: 2px; font-size: 11px; border: 1px solid var(--border2); background: var(--bg2); white-space: nowrap; }
+.pill.api { color: #c9a8ff; } .pill.graphql { color: #f08fc0; } .pill.auth { color: var(--gold2); }
+.pill.feed { color: var(--ok); } .pill.websocket { color: var(--accent2); } .pill.tracker, .pill.beacon { color: var(--bad); }
+.pill.document { color: #8fb8f0; } .pill.script { color: #e8d36b; } .pill.inline, .pill.structured-data { color: #b8a0e8; }
 .sev-high { color: var(--bad); } .sev-medium { color: var(--warn); } .sev-low { color: var(--muted); } .sev-info { color: var(--accent2); }
-.switch { position: relative; width: 40px; height: 22px; display: inline-block; }
+.ok { color: var(--ok); } .bad { color: var(--bad); }
+
+/* toggle switch */
+.switch { position: relative; width: 38px; height: 20px; display: inline-block; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; background: var(--border); border-radius: 999px; transition: .2s; cursor: pointer; }
-.switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
-.switch input:checked + span { background: var(--accent); }
-.switch input:checked + span::before { transform: translateX(18px); }
+.switch span { position: absolute; inset: 0; background: var(--bg2); border: 1px solid var(--border2); border-radius: 2px; transition: .2s; cursor: pointer; }
+.switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px; background: var(--dim); border-radius: 1px; transition: .2s; }
+.switch input:checked + span { border-color: var(--gold3); box-shadow: var(--glow); }
+.switch input:checked + span::before { transform: translateX(18px); background: var(--gold); }
+
+/* "no AI needed" note */
+.offline-note { border: 1px dashed var(--border2); color: var(--muted); padding: 6px 10px; border-radius: var(--radius); font-size: 11.5px; }
+.offline-note b { color: var(--ok); font-weight: 600; }
+
+/* souls-style announcement banner ("LORE ACQUIRED") */
+.lore-banner {
+  position: fixed; left: 0; right: 0; top: 38%; z-index: 200; pointer-events: none; text-align: center;
+  padding: 18px 0 16px; opacity: 0; transition: opacity .6s ease;
+  background: linear-gradient(90deg, transparent, rgba(0,0,0,.78) 20%, rgba(0,0,0,.85) 50%, rgba(0,0,0,.78) 80%, transparent);
+}
+.lore-banner.show { opacity: 1; }
+.lore-banner .lore-title { font-size: 34px; display: block; }
+.lore-banner small { display: block; margin-top: 6px; color: var(--muted); letter-spacing: .08em; }
+.lore-banner::before, .lore-banner::after { content: ""; position: absolute; left: 15%; right: 15%; height: 1px; background: linear-gradient(90deg, transparent, var(--gold3), transparent); }
+.lore-banner::before { top: 0; } .lore-banner::after { bottom: 0; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+* { scrollbar-color: var(--border2) transparent; scrollbar-width: thin; }

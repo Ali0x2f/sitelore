@@ -2,17 +2,19 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Sitelore · Settings</title>
+  <title>SiteLore · settings</title>
   <link rel="icon" href="../icons/icon.svg">
   <link rel="stylesheet" href="../ui/theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <div class="wrap">
-    <h1><img src="../icons/icon.svg" alt=""> Sitelore settings</h1>
+    <h1><img src="../icons/icon.svg" alt=""> <span class="lore-title">SiteLore</span> <span class="muted sub">› settings</span></h1>
+    <div class="ornament"><i></i></div>
 
     <section class="card">
-      <h2>🧠 AI providers</h2>
+      <h2>AI <span class="muted">(optional)</span></h2>
+      <p class="offline-note"><b>● SiteLore works fully without AI.</b> Capture, the endpoint map and stats, the hidden finder, the sketchy detector and exports never need a model. Keep the bulk tier on <i>None</i> for 100% local mode, or pick a provider to add plain-English explanations and chat.</p>
       <p class="muted">API keys are stored only in this browser (<code>storage.local</code>) and are never included in exports.
         Prompts contain compact schema sketches, not raw traffic, and secrets are redacted when the privacy switch below is on.</p>
       <div class="tiers">
@@ -23,7 +25,7 @@
     </section>
 
     <section class="card">
-      <h2>💸 Token budget</h2>
+      <h2>Token budget <span class="muted">(only when AI is on)</span></h2>
       <div class="row">
         <label>Max tokens per Analyze run <input type="number" id="maxTokensPerRun" min="1000" step="1000"></label>
         <label>Tokens per batch <input type="number" id="batchTokens" min="500" step="500"></label>
@@ -32,7 +34,7 @@
     </section>
 
     <section class="card">
-      <h2>🕸 Capture</h2>
+      <h2>Capture</h2>
       <label class="check"><input type="checkbox" id="captureAll"> Capture on <b>every</b> site (otherwise only sites you switch on in the popup)</label>
       <label class="check"><input type="checkbox" id="storeThirdPartyBodies"> Keep response bodies from third-party hosts</label>
       <label class="check"><input type="checkbox" id="redactForLLM"> Redact secrets (tokens, keys, emails in sensitive fields) before sending to an AI</label>
@@ -44,7 +46,7 @@
       <div id="sitesBox"></div>
     </section>
 
-    <div class="savebar"><button class="primary" id="save">Save settings</button> <span id="saved" class="muted"></span></div>
+    <div class="savebar"><button class="primary" id="save">[ save ]</button> <span id="saved" class="muted"></span></div>
   </div>
   <script type="module" src="options.js"></script>
 </body>
