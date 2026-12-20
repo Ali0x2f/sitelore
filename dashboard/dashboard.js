@@ -21,14 +21,14 @@ function renderSites() {
   $('sites').replaceChildren(...state.sites.filter((s) => s.origin.toLowerCase().includes(q)).map((s) =>
     h('a', { href: '#' + encodeURIComponent(s.origin), class: s.origin === state.origin ? 'on' : '' },
       s.origin.replace(/^https?:\/\//, ''),
-      h('small', {}, `${s.requestCount} req · ${timeAgo(s.lastSeen)}${s.analyzed ? ' · 🧠' : ''}`))));
+      h('small', {}, `${s.requestCount} req · ${timeAgo(s.lastSeen)}${s.analyzed ? ' · AI' : ''}`))));
   if (!state.sites.length) $('sites').append(h('div', { class: 'muted' }, 'No sites yet. Open the popup on a site and switch capture on.'));
 }
 
 async function selectSite(origin) {
   state.origin = origin;
   renderSites();
-  if (!origin) { $('siteTitle').textContent = 'pick a site'; $('view').replaceChildren(emptyState()); return; }
+  if (!origin) { $('siteTitle').textContent = 'Pick a site'; $('view').replaceChildren(emptyState()); return; }
   await refresh();
 }
 
@@ -44,7 +44,7 @@ async function refresh() {
 
 function emptyState() {
   return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Seek the lore'),
-    h('p', {}, '› Open the toolbar popup on any site, flip capture on and browse. Every request, endpoint and JSON payload is mapped into a local knowledge base.'),
+    h('p', {}, 'Open the toolbar popup on any site, switch capture on and browse. Every request, endpoint and JSON payload is mapped into a local knowledge base.'),
     h('div', { class: 'ornament' }, h('i')),
     h('p', { class: 'offline-note' }, h('b', {}, '● No AI needed. '), 'Capture, classification, the endpoint map, stats, the hidden finder, the sketchy detector and exports all run locally in your browser. AI is an optional layer that adds explanations.'));
 }
@@ -64,20 +64,20 @@ const views = {
       card('Requests', h('div', { class: 'big' }, s.requestCount)),
       card('Endpoints', h('div', { class: 'big' }, state.endpoints.length), h('div', { class: 'muted' }, `${interesting.length} API-like`)),
       card('Hosts', h('div', { class: 'big' }, hosts.length), h('div', { class: 'muted' }, `${third.length} third-party`)),
-      h('div', { class: 'card click', onclick: () => { state.tab = 'sketchy'; renderView(); } }, h('h3', {}, 'Sketchiness'),
+      h('div', { class: 'card click', onclick: () => { state.tab = 'sketchy'; renderView(); } }, h('h3', {}, 'Risk score'),
         s.sketchyScore ? [h('div', { class: `big lvl-${s.sketchyScore.level}` }, `${s.sketchyScore.score}/100`), h('div', { class: 'muted' }, `${LEVEL_LABEL[s.sketchyScore.level]} · ${s.sketchyScore.count} signals`)]
           : h('div', { class: 'muted' }, 'Not checked yet')),
       h('div', { class: 'card click', onclick: () => { state.tab = 'history'; renderView(); } }, h('h3', {}, 'Last change'),
         state.hist?.last ? [h('div', { class: `big sev-${state.hist.last.severity}` }, timeAgo(state.hist.last.ts)), h('div', { class: 'muted' }, truncate(state.hist.last.title || '', 60))]
           : h('div', { class: 'muted' }, state.hist?.revisions ? `Baseline ${timeAgo(state.hist.since)} · no changes since` : 'No snapshot yet')),
       card('AI tokens used', h('div', { class: 'big' }, ((s.usage?.tokensIn || 0) + (s.usage?.tokensOut || 0)).toLocaleString()), h('div', { class: 'muted' }, `${s.usage?.calls || 0} calls`)),
-      sum ? h('div', { class: 'card wide' }, h('h3', {}, '🧠 AI site summary'), h('div', { class: 'ai' }, sum.overview || ''),
+      sum ? h('div', { class: 'card wide' }, h('h3', {}, 'AI site summary'), h('div', { class: 'ai' }, sum.overview || ''),
         sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
         sum.features?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Feature'), h('th', {}, 'Endpoints')),
           ...sum.features.map((f) => h('tr', {}, h('td', {}, f.name), h('td', { class: 'url' }, (f.endpoints || []).join('\n'))))) : null)
         : h('div', { class: 'card wide local-banner' }, h('span', { class: 'lore-title', style: 'font-size:15px' }, 'Local lore'),
             h('span', {}, h('b', {}, '● Built 100% locally, no AI used. '), 'Everything on this page comes from your own traffic and local analysis. ',
-              state.aiOn ? 'Click [ ai explain ] to add plain-English explanations (only new or changed endpoints are sent, as compact sketches).' : 'AI is off. That is fine: it only adds explanations, and you can enable it in settings.')),
+              state.aiOn ? 'Click AI explain to add plain-English explanations (only new or changed endpoints are sent, as compact sketches).' : 'AI is off. That is fine: it only adds explanations, and you can enable it in settings.')),
       h('div', { class: 'card wide' }, h('h3', {}, 'Request mix'),
         h('div', { class: 'bar' }, ...cats.map(([c, n]) => h('i', { style: `width:${(n / total) * 100}%;background:${COLORS[c] || '#888'}`, title: `${c}: ${n}` }))),
         h('div', { class: 'legend' }, ...cats.map(([c, n]) => h('span', { style: `--c:${COLORS[c] || '#888'}` }, `${c} ${n}`)))),
@@ -134,7 +134,7 @@ const views = {
     return h('div', {},
       endpointStats(list),
       h('div', { class: 'toolbar' },
-        h('input', { placeholder: '› search templates, json keys, notes…', value: state.filter, oninput: (e) => { state.filter = e.target.value; rerenderKeepFocus(e.target); } }),
+        h('input', { placeholder: 'Search templates, JSON keys, notes', value: state.filter, oninput: (e) => { state.filter = e.target.value; rerenderKeepFocus(e.target); } }),
         h('select', { onchange: (e) => { state.catFilter = e.target.value; renderView(); } },
           h('option', { value: '' }, 'all categories'), ...cats.map((c) => h('option', { value: c, selected: c === state.catFilter }, c))),
         h('span', { class: 'seg' },
@@ -168,7 +168,7 @@ const views = {
     const findings = (await send('getFindings', { origin: state.origin })).filter((f) => f.source !== 'sketchy');
     const order = { high: 0, medium: 1, low: 2, info: 3 };
     findings.sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
-    if (!findings.length) return h('div', { class: 'empty' }, h('b', {}, '🕵 No findings yet'), 'Click 🔎 Scan JS, then 🕵 Find hidden. Run 🧠 Analyze to add AI leads.');
+    if (!findings.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Nothing unveiled yet'), h('p', {}, 'Click Scan JS, then Find hidden. AI explain (optional) adds more leads.'));
     const byType = {};
     for (const f of findings) (byType[f.type] ||= []).push(f);
     return h('div', {}, ...Object.entries(byType).map(([type, list]) => h('div', { class: 'card', style: 'margin-bottom:12px' },
@@ -213,13 +213,13 @@ const views = {
         cell('secrets', [['tokens / session ids', live.filter((e) => e.sensitive).length], ['JWTs', live.filter((e) => e.jwt).length], ['expired JWTs', live.filter((e) => e.jwt?.expired).length], ['with personal data', live.filter((e) => e.pii).length]]),
         cell('indexeddb', Object.entries(idb).flatMap(([scope, dbs]) => dbs.map((d) => [d.name, `v${d.version ?? '?'}`])).slice(0, 6).concat(Object.keys(idb).length ? [] : [['none seen', '']]))),
       h('div', { class: 'toolbar' },
-        h('input', { placeholder: '› search keys, domains, kinds…', value: state.stFilter, oninput: (e) => { state.stFilter = e.target.value; rerenderKeepFocus(e.target); } }),
+        h('input', { placeholder: 'Search keys, domains, kinds', value: state.stFilter, oninput: (e) => { state.stFilter = e.target.value; rerenderKeepFocus(e.target); } }),
         h('span', { class: 'seg' }, ...['all', 'cookie', 'local', 'session'].map((a) => h('button', { class: state.stArea === a ? 'on' : '', onclick: () => { state.stArea = a; renderView(); } }, a))),
-        h('button', { onclick: () => { state.showValues = !state.showValues; renderView(); } }, state.showValues ? '[ hide values ]' : '[ show values ]'),
-        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(renderView, 1500)) }, '[ refresh ]'),
+        h('button', { onclick: () => { state.showValues = !state.showValues; renderView(); } }, state.showValues ? 'Hide values' : 'Show values'),
+        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(renderView, 1500)) }, 'Refresh'),
         h('span', { class: 'muted' }, `${list.length} entries`)),
       entries.length ? h('table', {}, h('tr', {}, ...['area', 'name', 'domain / scope', 'kind', 'flags', 'expires / size', 'value'].map((t) => h('th', {}, t))), ...list.map(row))
-        : h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No storage yet'), h('p', {}, '› With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
+        : h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No storage yet'), h('p', {}, 'With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
       h('p', { class: 'offline-note', style: 'margin-top:12px' }, h('b', {}, '● Values stay on this machine. '), 'They are masked on screen until you click show, masked in exports unless you allow it in settings, and never sent to an AI (only key names and kinds are).'));
   },
 
@@ -227,8 +227,8 @@ const views = {
     const [{ score, findings, signals }, settings] = await Promise.all([send('getSketchy', { origin: state.origin }), send('getSettings')]);
     const deepNote = settings.deepWatch ? null : h('p', { class: 'offline-note', style: 'margin-bottom:12px' }, h('b', {}, '● Deep runtime watch is off. '),
       'Network, DOM, cookie and code checks still run. Turn it on in settings to also catch canvas/WebGL/audio fingerprinting, clipboard tricks and pop-ups (it hooks page APIs, which a few anti-bot systems notice).');
-    const recheck = h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; await send('detectSketchy', { origin: state.origin }); await refresh(); } }, '🛡 Re-check now');
-    if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('b', {}, '🛡 Sketchy-behavior detector'),
+    const recheck = h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; await send('detectSketchy', { origin: state.origin }); await refresh(); } }, 'Re-check now');
+    if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No omens read yet'),
       h('p', {}, 'Watches what the site does in your browser: fingerprinting (canvas, WebGL, audio, fonts, navigator probing), session replay and keystroke listeners, third-party scripts reading password/email fields, personal data sent to third parties, local-network probing, crypto-mining, hidden autofill traps, pop-ups without a click, back-button hijacking, clipboard tricks and obfuscated or anti-debugging code.'),
       h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck));
     const sevOrder = { high: 0, medium: 1, low: 2, info: 3 };
@@ -236,7 +236,7 @@ const views = {
     for (const f of findings) (byCat[f.category] ||= []).push(f);
     return h('div', {}, deepNote,
       h('div', { class: 'grid' },
-        h('div', { class: 'card' }, h('h3', {}, 'Sketchiness score'),
+        h('div', { class: 'card' }, h('h3', {}, 'Risk score'),
           h('div', { class: `gauge lvl-${score.level}`, style: `--p:${score.score}` }, h('span', {}, score.score)),
           h('div', { style: 'text-align:center;margin-top:6px' }, h('b', {}, LEVEL_LABEL[score.level])),
           h('div', { class: 'muted', style: 'text-align:center' }, `checked ${timeAgo(score.ts)} · ${signals.net} network + ${signals.rt} runtime signals`)),
@@ -250,7 +250,7 @@ const views = {
         h('table', {}, ...byCat[k].sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity]).map((f) => h('tr', {},
           h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
           h('td', {}, h('b', {}, f.title), h('div', { class: 'muted' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null)))))),
-      findings.length ? null : h('div', { class: 'empty' }, h('b', {}, '🟢 Nothing sketchy detected so far'), 'Keep browsing with capture on; signals accumulate.'));
+      findings.length ? null : h('div', { class: 'empty' }, h('b', { class: 'ok' }, 'Nothing sketchy detected so far. '), 'Keep browsing with capture on; signals accumulate.'));
   },
 
   async history() {
@@ -295,7 +295,7 @@ const views = {
 
   async pages() {
     const pages = await send('getPages', { origin: state.origin });
-    if (!pages.length) return h('div', { class: 'empty' }, h('b', {}, 'No pages yet'), 'Pages are recorded when you browse with capture on.');
+    if (!pages.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No pages yet'), h('p', {}, 'Pages are recorded when you browse with capture on.'));
     return h('div', {}, ...pages.sort((a, b) => b.ts - a.ts).map((p) => h('details', { class: 'card', style: 'margin-bottom:8px' },
       h('summary', {}, h('b', {}, p.title || '(untitled)'), ' ', h('span', { class: 'mono muted' }, p.url)),
       h('dl', { class: 'kv' },
@@ -310,8 +310,8 @@ const views = {
 
   async ask() {
     if (!state.aiOn) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'The oracle sleeps'),
-      h('p', {}, '› Chatting with the knowledge base is the one feature that needs an AI model. Everything else in SiteLore works without one.'),
-      h('button', { class: 'primary', onclick: () => browser.runtime.openOptionsPage() }, '[ enable AI in settings ]'));
+      h('p', {}, 'Chatting with the knowledge base is the one feature that needs an AI model. Everything else in SiteLore works without one.'),
+      h('button', { class: 'primary', onclick: () => browser.runtime.openOptionsPage() }, 'Enable AI in settings'));
     const chat = (await send('getChat', { origin: state.origin }).catch(() => null)) || { messages: [] };
     const box = h('div', { class: 'chat', id: 'chatLog' }, ...chat.messages.map((m) => h('div', { class: `msg ${m.role}` }, m.content)));
     if (!chat.messages.length) box.append(h('div', { class: 'muted' }, 'Ask anything about this site: "Which endpoint returns user profiles?", "Is there an admin API?", "Where are the RSS feeds?", "What data does the search endpoint leak?". Only the most relevant KB lines are sent.'));
@@ -401,7 +401,7 @@ async function renderView() {
     const node = await views[state.tab]();
     $('view').replaceChildren(node);
   } catch (e) {
-    $('view').replaceChildren(h('div', { class: 'empty' }, h('b', {}, '⚠ Error'), e.message));
+    $('view').replaceChildren(h('div', { class: 'empty' }, h('b', { class: 'bad' }, 'Error: '), e.message));
   }
 }
 
@@ -412,9 +412,9 @@ async function openEndpoint(e) {
   const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
   body.replaceChildren(
     h('h2', {}, `${e.method} ${e.template}`),
-    h('div', { class: 'chips' }, h('span', { class: `pill ${e.category}` }, e.category), ...e.sources.map((s) => h('span', { class: 'pill' }, s)), ...(e.auth || []).map((a) => h('span', { class: 'pill auth' }, '🔑 ' + a))),
+    h('div', { class: 'chips' }, h('span', { class: `pill ${e.category}` }, e.category), ...e.sources.map((s) => h('span', { class: 'pill' }, s)), ...(e.auth || []).map((a) => h('span', { class: 'pill auth' }, 'auth: ' + a))),
     e.ai ? h('div', { class: 'ai' },
-      h('b', {}, '🧠 '), e.ai.purpose || '',
+      h('b', {}, 'AI: '), e.ai.purpose || '',
       e.ai.ui_feature ? h('div', {}, h('b', {}, 'UI feature: '), e.ai.ui_feature) : null,
       e.ai.entities?.length ? h('div', {}, h('b', {}, 'Entities: '), e.ai.entities.join(', ')) : null,
       e.ai.sensitive_fields?.length ? h('div', { class: 'sev-medium' }, h('b', {}, 'Sensitive: '), e.ai.sensitive_fields.join(', ')) : null,
@@ -456,7 +456,7 @@ function openStorageEntry(e) {
       h('dt', {}, 'value changes'), h('dd', {}, String(e.changes || 0))),
     e.jwt ? h('div', {}, h('h3', {}, 'decoded JWT (not verified)'), h('pre', {}, JSON.stringify({ header: e.jwt.header, claims: state.showValues ? e.jwt.claims : Object.fromEntries(Object.keys(e.jwt.claims || {}).map((k) => [k, '•••'])), expires: e.jwt.exp ? new Date(e.jwt.exp).toISOString() : 'never', expired: e.jwt.expired }, null, 2))) : null,
     e.schema ? h('div', {}, h('h3', {}, 'json shape'), h('pre', {}, e.schema)) : null,
-    h('h3', {}, state.showValues ? 'value' : 'value (masked, use [ show values ])'),
+    h('h3', {}, state.showValues ? 'value' : 'value (masked, use Show values)'),
     h('pre', {}, state.showValues ? pretty(e.value) : maskValue(e.value)));
   $('drawer').hidden = false;
 }
@@ -555,7 +555,7 @@ browser.runtime.onMessage.addListener((m) => {
 });
 
 state.aiOn = (await send('aiStatus')).enabled;
-$('aiState').replaceChildren(state.aiOn ? h('span', {}, h('b', {}, '● ai: on'), ' (optional layer)') : h('span', {}, h('b', {}, '● local mode'), ' (no AI needed)'));
-$('analyzeBtn').textContent = state.aiOn ? '[ ai explain ]' : '[ ai: off ]';
+$('aiState').replaceChildren(state.aiOn ? h('span', {}, h('b', {}, '● AI on'), ' (optional layer)') : h('span', {}, h('b', {}, '● Local mode'), ' (no AI needed)'));
+$('analyzeBtn').textContent = state.aiOn ? 'AI explain' : 'AI off';
 await loadSites();
 await selectSite(decodeURIComponent(location.hash.slice(1)) || state.sites[0]?.origin || null);

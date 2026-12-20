@@ -9,49 +9,49 @@
 </head>
 <body>
   <aside>
-    <div class="brand"><img src="../icons/icon.svg" alt=""><div><span class="lore-title">SiteLore</span><small>knowledge of the web</small></div></div>
+    <div class="brand"><img src="../icons/icon.svg" alt=""><div><span class="lore-title">SiteLore</span><small>Website knowledge base</small></div></div>
     <div class="ornament"><i></i></div>
-    <div class="side-label">~/sites</div>
-    <input id="siteFilter" placeholder="filter…">
+    <div class="side-label">Sites</div>
+    <input id="siteFilter" placeholder="Filter sites">
     <nav id="sites"></nav>
     <div id="aiState" class="offline-note"></div>
     <div class="aside-foot">
-      <button id="importBtn">[ import ]</button>
+      <button id="importBtn">Import</button>
       <input type="file" id="importFile" accept=".json" hidden>
-      <a href="#" id="optsLink">settings</a>
+      <a href="#" id="optsLink">Settings</a>
     </div>
   </aside>
   <main>
     <header id="siteHeader">
       <div>
-        <div class="crumb"><span class="dim">sitelore</span> <span class="gold">~</span> <span id="siteTitle" class="cursor">pick a site</span></div>
+        <div class="crumb"><span class="sep"></span><span id="siteTitle">Pick a site</span></div>
         <div id="siteMeta" class="muted"></div>
       </div>
       <div class="actions">
-        <button id="scanBtn" title="Extract endpoints from the site's JS, robots.txt and sitemap (local)">[ scan js ]</button>
-        <button id="huntBtn" title="Find hidden fields, routes, feeds, comments (local)">[ find hidden ]</button>
-        <button id="sketchBtn" title="Re-check sketchy behavior (local)">[ omens ]</button>
-        <button id="probeBtn" title="GET discovered-but-unseen endpoints (same origin, opt-in)">[ probe ]</button>
-        <button id="analyzeBtn" class="primary" title="Optional: explain endpoints with AI">[ ai explain ]</button>
-        <select id="exportSel"><option value="">export…</option><option value="json">kb.json</option><option value="md">report.md</option></select>
-        <button id="wipeBtn" title="Delete this site's data">[ ✕ ]</button>
+        <button id="scanBtn" title="Extract endpoints from the site's JS, robots.txt and sitemap (local)">Scan JS</button>
+        <button id="huntBtn" title="Find hidden fields, routes, feeds, comments (local)">Find hidden</button>
+        <button id="sketchBtn" title="Re-check sketchy behavior (local)">Risk check</button>
+        <button id="probeBtn" title="GET discovered-but-unseen endpoints (same origin, opt-in)">Probe</button>
+        <button id="analyzeBtn" class="primary" title="Optional: explain endpoints with AI">AI explain</button>
+        <select id="exportSel"><option value="">Export…</option><option value="json">Knowledge base (.json)</option><option value="md">Report (.md)</option></select>
+        <button id="wipeBtn" title="Delete this site's data">Delete</button>
       </div>
     </header>
     <div id="progress" class="progress" hidden><div></div><span></span></div>
     <nav class="tabs" id="tabs">
-      <button data-tab="overview" class="on">overview</button>
-      <button data-tab="endpoints">endpoints</button>
-      <button data-tab="requests">requests</button>
-      <button data-tab="storage">storage</button>
-      <button data-tab="findings">hidden</button>
-      <button data-tab="sketchy">omens</button>
-      <button data-tab="history">history</button>
-      <button data-tab="pages">pages</button>
-      <button data-tab="ask">ask <span class="dim">(ai)</span></button>
+      <button data-tab="overview" class="on">Overview</button>
+      <button data-tab="endpoints">Endpoints</button>
+      <button data-tab="requests">Requests</button>
+      <button data-tab="storage">Storage</button>
+      <button data-tab="findings">Findings</button>
+      <button data-tab="sketchy">Risk</button>
+      <button data-tab="history">History</button>
+      <button data-tab="pages">Pages</button>
+      <button data-tab="ask">Ask AI</button>
     </nav>
     <section id="view"></section>
   </main>
-  <div id="drawer" class="drawer" hidden><button class="close" id="drawerClose">[ esc ]</button><div id="drawerBody"></div></div>
+  <div id="drawer" class="drawer" hidden><button class="close" id="drawerClose" title="Close (Esc)">Close</button><div id="drawerBody"></div></div>
   <script type="module" src="dashboard.js"></script>
 </body>
 </html>

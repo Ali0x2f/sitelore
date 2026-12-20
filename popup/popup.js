@@ -15,8 +15,8 @@ function stat(label, value) { return h('div', { class: 'stat' }, h('span', { cla
 
 async function render() {
   aiOn = (await send('aiStatus')).enabled;
-  $('ai').replaceChildren(aiOn ? h('span', { class: 'ok' }, 'on (optional layer)') : h('span', { class: 'muted' }, 'off: local mode'));
-  $('analyze').textContent = aiOn ? '[ ai explain ]' : '[ ai: off ]';
+  $('ai').replaceChildren(aiOn ? h('span', { class: 'ok' }, 'On (optional layer)') : h('span', { class: 'muted' }, 'Off: local mode'));
+  $('analyze').textContent = aiOn ? 'AI explain' : 'AI off';
   if (!origin) {
     $('origin').textContent = 'not a web page';
     $('state').textContent = '—';
@@ -26,7 +26,7 @@ async function render() {
   const st = await send('getStatus', { origin });
   $('origin').textContent = origin.replace(/^https?:\/\//, '');
   $('toggle').checked = st.enabled;
-  $('state').replaceChildren(st.enabled ? h('span', { class: 'ok cursor' }, '● recording') : h('span', { class: 'muted' }, '○ off: flip the switch, then reload'));
+  $('state').replaceChildren(st.enabled ? h('span', { class: 'ok' }, '● Recording') : h('span', { class: 'muted' }, '○ Off: switch on, then reload'));
   const hs = st.history;
   $('hist').replaceChildren(hs?.last ? h('span', { class: `sev-${hs.last.severity}` }, `changed ${timeAgo(hs.last.ts)}: ${hs.last.title}`)
     : h('span', { class: 'muted' }, hs?.revisions ? `baseline ${timeAgo(hs.since)}, no changes since` : 'no snapshot yet'));
@@ -43,14 +43,14 @@ async function render() {
   $('sketchy').hidden = !sk;
   if (sk) {
     $('sketchy').className = `sketchy ${sk.level}`;
-    $('sketchy').replaceChildren(h('span', {}, `🛡 ${LEVEL_LABEL[sk.level]}`), h('b', {}, `${sk.score}/100`));
+    $('sketchy').replaceChildren(h('span', {}, `Risk: ${LEVEL_LABEL[sk.level]}`), h('b', {}, `${sk.score}/100`));
   }
   const cats = site.categories || st.live?.byCategory || {};
   $('cats').replaceChildren(...Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 10)
     .map(([c, n]) => h('span', { class: `pill ${c}` }, `${c} ${n}`)));
 }
 
-function flash(text) { $('msg').textContent = text; }
+function flash(text) { const t = text.replace(/^› /, ''); $('msg').textContent = t.charAt(0).toUpperCase() + t.slice(1); }
 
 async function act(label, type, done) {
   flash(`› ${label}…`);
