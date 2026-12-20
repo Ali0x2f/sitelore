@@ -4,3 +4,4 @@ web-ext-artifacts/
 *.zip
 .env
 .DS_Store
+live-report.json

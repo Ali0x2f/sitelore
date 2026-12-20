@@ -122,9 +122,10 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 **Development checks**
 
 ```bash
-npm install        # one dev dependency: fake-indexeddb
+npm install        # dev dependencies: fake-indexeddb, linkedom
 npm test           # unit tests for the pure modules
 npm run e2e        # runs the real background code against synthetic traffic in Node
+npm run live       # runs it against real public websites (homepage, scripts, robots.txt, sitemap)
 npm run lint       # web-ext lint (addons.mozilla.org rules)
 ```
 

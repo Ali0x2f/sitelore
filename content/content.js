@@ -5,6 +5,8 @@
   window.__siteloreInjected = true;
 
   const MAX_BLOB = 512 * 1024;
+  // one odd element must not abort the whole harvest: every collector fails on its own
+  const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const STATE_GLOBALS = [
     '__NEXT_DATA__', '__NUXT__', '__INITIAL_STATE__', '__PRELOADED_STATE__', '__APOLLO_STATE__',
     '__remixContext', '__staticRouterHydrationData', '__REDUX_STATE__', '__APP_STATE__', '__DATA__',
@@ -86,7 +88,7 @@
   function collectForms() {
     return [...document.forms].slice(0, 40).map((f) => ({
       action: f.action, method: (f.method || 'get').toUpperCase(), id: f.id || f.name || '',
-      fields: [...f.elements].slice(0, 60).filter((e) => e.name).map((e) => ({
+      fields: safe(() => [...f.elements], []).slice(0, 60).filter((e) => e.name).map((e) => ({
         name: e.name, type: e.type || e.tagName.toLowerCase(),
         hidden: e.type === 'hidden' || (() => { try { return isHidden(e); } catch { return false; } })(),
         // values of hidden inputs are kept short; they're often CSRF tokens (redacted later)
@@ -155,19 +157,19 @@
   }
 
   function harvest(reason) {
-    const { links, hidden } = collectLinks();
-    const hiddenEls = collectHiddenElements();
+    const { links, hidden } = safe(collectLinks, { links: [], hidden: [] });
+    const hiddenEls = safe(collectHiddenElements, { elements: [], dataUrls: [] });
     const payload = {
       type: 'pageInfo', reason,
       page: {
         url: location.href, title: document.title, ts: Date.now(),
-        scripts: [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 200),
-        inlineScriptCount: [...document.scripts].filter((s) => !s.src).length,
-        meta: collectMeta(), feeds: collectFeeds(), forms: collectForms(), comments: collectComments(),
+        scripts: safe(() => [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 200), []),
+        inlineScriptCount: safe(() => [...document.scripts].filter((s) => !s.src).length, 0),
+        meta: safe(collectMeta, {}), feeds: safe(collectFeeds, []), forms: safe(collectForms, []), comments: safe(collectComments, []),
         links, hiddenLinks: hidden, hiddenElements: hiddenEls.elements, dataUrls: hiddenEls.dataUrls,
         text: (document.body?.innerText || '').slice(0, 100000),
       },
-      inline: collectInline(),
+      inline: safe(collectInline, []),
     };
     browser.runtime.sendMessage(payload).catch(() => {});
     sendStorage(reason);
@@ -241,11 +243,17 @@
   function scanDom() {
     try {
       const traps = [];
-      document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio])').forEach((el) => {
+      const FIELDS = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=checkbox]):not([type=radio])';
+      document.querySelectorAll(FIELDS).forEach((el) => {
         const ac = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).pop();
         if (ac === 'off' || ac === 'new-password') return;
         const looks = AUTOFILL.test(ac) || /^(e-?mail|phone|tel|mobile|address|street|zip|postcode|city|cc|card(number)?|firstname|lastname)$/i.test(el.name || '');
-        if (looks && invisible(el) && !el.closest('[hidden],details:not([open])')) traps.push(ac || el.name);
+        if (!looks || !el.form || el.closest('[hidden],details:not([open])')) return;
+        // display:none (no boxes) = a closed modal or collapsed section, not a trap
+        if (!el.getClientRects().length || !invisible(el)) return;
+        // a trap hides extra fields beside fields the user can see and fill in
+        const visibleSibling = [...el.form.querySelectorAll(FIELDS)].some((o) => o !== el && o.getClientRects().length && !invisible(o));
+        if (visibleSibling) traps.push(ac || el.name);
       });
       if (traps.length >= 1) dom.set('autofill', { kind: 'autofill-trap', key: traps.join(','), detail: [...new Set(traps)].join(', '), page: location.href });
       document.querySelectorAll('iframe[src]').forEach((f) => {

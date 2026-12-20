@@ -4,7 +4,7 @@ import * as pipeline from './pipeline.js';
 import { getSettings } from './settings.js';
 import { classify } from '../lib/classify.js';
 import { templateUrl } from '../lib/template.js';
-import { extractFromJS, matchKey, parseRobots, parseSitemap, INTERESTING_PATH } from '../lib/jsextract.js';
+import { extractFromJS, matchKey, parseRobots, parseSitemap, INTERESTING_PATH, isInterestingPath, pathOf, STATIC_FILE, PREPROD_HOST, junkPath, thirdPartyApi, guessCategory } from '../lib/jsextract.js';
 import { leafExamples, keyPaths, SENSITIVE_KEY } from '../lib/schema.js';
 import { hash, safeUrl, siteOf, truncate, tryParseJSON } from '../lib/util.js';
 import { obfuscationReport } from '../lib/sketchy.js';
@@ -66,7 +66,7 @@ async function addDiscovered(origin, url, source, extra = {}) {
     return { ep: existing, isNew: false };
   }
   const { category, thirdParty, host } = classify({ url: u.href, type: 'xmlhttprequest', method: 'GET', topHost: safeUrl(site.origin)?.hostname });
-  const ep = await pipeline.upsertEndpoint({ origin, method: 'ANY', template: tpl, category: category === 'other' ? 'api' : category, host, thirdParty, source });
+  const ep = await pipeline.upsertEndpoint({ origin, method: 'ANY', template: tpl, category: category === 'other' ? guessCategory(u.pathname + u.search) : category, host, thirdParty, source });
   if (extra.jsRef) { ep.jsRefs = ep.jsRefs || []; if (ep.jsRefs.length < 3) ep.jsRefs.push(extra.jsRef); }
   idx.set(matchKey(tpl), ep);
   return { ep, isNew: true };
@@ -81,7 +81,10 @@ export async function scanJS({ origin }) {
   const scriptUrls = new Set();
   for (const p of pages) for (const s of p.scripts || []) scriptUrls.add(s);
   for (const e of eps) if (e.category === 'script') for (const x of e.examples) scriptUrls.add(x);
-  const firstParty = [...scriptUrls].filter((s) => { const u = safeUrl(s); return u && siteOf(u.hostname) === topSite; }).slice(0, MAX_SCRIPTS);
+  // first party = same site, or the site's own asset domain (github.com → githubassets.com, bbc.com → bbci.co.uk)
+  const brand = topSite.split('.')[0];
+  const ownScript = (h) => { const s = siteOf(h); return s === topSite || (brand.length >= 3 && s.split('.')[0].startsWith(brand)); };
+  const firstParty = [...scriptUrls].filter((s) => { const u = safeUrl(s); return u && ownScript(u.hostname); }).slice(0, MAX_SCRIPTS);
 
   const idx = await keyIndex(origin);
   const findings = [];
@@ -101,14 +104,17 @@ export async function scanJS({ origin }) {
       const absU = safeUrl(abs.replace(/\{var\}/g, '0'));
       if (!absU) continue;
       // keep first-party API bases + any third-party API-looking hosts, skip random CDN links
-      if (siteOf(absU.hostname) !== topSite && !/api|graphql|rest|v\d/.test(abs)) continue;
+      if (!ownScript(absU.hostname) && !thirdPartyApi(absU)) continue;
+      if (STATIC_FILE.test(absU.pathname) || junkPath(absU.pathname)) continue;
       found++;
       const res = await addDiscovered(origin, abs, 'jsscan', { idx, jsRef: { file, context: truncate(e.context, 160) } });
       if (res?.isNew) {
         newEndpoints++;
-        if (e.interesting) findings.push(finding(origin, 'scan', 'js-endpoint', res.ep.template, {
-          severity: /admin|debug|internal|actuator|swagger|openapi|graphiql|\.env|\.git|phpinfo|impersonat|sudo/i.test(e.value) ? 'medium' : 'low',
-          title: `Interesting path in JS: ${truncate(res.ep.template, 100)}`, detail: `Referenced in ${file}, never seen in traffic yet.`, evidence: e.context,
+        const preprod = PREPROD_HOST.test(absU.hostname);
+        if (e.interesting || preprod) findings.push(finding(origin, 'scan', 'js-endpoint', res.ep.template, {
+          severity: preprod || /admin|debug|internal|actuator|swagger|openapi|graphiql|\.env|\.git|phpinfo|impersonat|sudo/i.test(pathOf(e.value)) ? 'medium' : 'low',
+          title: preprod ? `Non-production host in JS: ${truncate(res.ep.template, 100)}` : `Interesting path in JS: ${truncate(res.ep.template, 100)}`,
+          detail: `Referenced in ${file}, never seen in traffic yet.${preprod ? ' Staging/test environments are often less protected.' : ''}`, evidence: e.context,
         }));
       }
     }
@@ -219,6 +225,12 @@ export async function probe({ origin }) {
 }
 
 // ------------------------------------------------------------------ Hidden-content finder (local, no AI)
+function ownScriptSite(host, origin) {
+  const top = siteOf(safeUrl(origin).hostname);
+  const s = siteOf(host);
+  return s === top || (top.split('.')[0].length >= 3 && s.split('.')[0].startsWith(top.split('.')[0]));
+}
+
 export async function findHidden({ origin }) {
   await pipeline.flush();
   const site = await pipeline.getSite(origin);
@@ -247,9 +259,12 @@ export async function findHidden({ origin }) {
   // 2) sensitive keys present in responses
   for (const e of eps) {
     if (!e.schema || e.thirdParty) continue;
-    const bad = keyPaths(e.schema).filter((p) => /(password|passwd|secret|api_?key|private_?key|access_?token|refresh_?token|ssn|credit_?card|cvv)$/i.test(p.split('.').pop().replace('[]', '')));
+    const leaf = (p) => p.split('.').pop().replace('[]', '');
+    const bad = keyPaths(e.schema).filter((p) => /(password|passwd|secret|api_?key|private_?key|access_?token|refresh_?token|ssn|credit_?card|cvv)$/i.test(leaf(p)));
+    // passwords, private keys, card data = high; tokens and API keys are often public client keys = medium
+    const worst = bad.some((p) => /(password|passwd|secret|private_?key|ssn|credit_?card|cvv)$/i.test(leaf(p))) ? 'high' : 'medium';
     if (bad.length) F.push(finding(origin, 'heuristic', 'sensitive-field', e.id, {
-      severity: 'high', endpointId: e.id, title: `Sensitive keys in ${truncate(`${e.method} ${e.template}`, 90)}`, detail: bad.slice(0, 10).join(', '), evidence: e.examples[0] || e.template,
+      severity: worst, endpointId: e.id, title: `Sensitive keys in ${truncate(`${e.method} ${e.template}`, 90)}`, detail: bad.slice(0, 10).join(', '), evidence: e.examples[0] || e.template,
     }));
   }
 
@@ -262,7 +277,7 @@ export async function findHidden({ origin }) {
 
   // 4) admin / debug / internal routes seen in traffic
   for (const e of eps) {
-    if (e.sources.includes('network') && /\/(admin|debug|internal|_debug|__debug|actuator|graphiql|staging|test)(\/|$|\?)/i.test(e.template)) {
+    if (e.sources.includes('network') && !e.thirdParty && !STATIC_FILE.test(pathOf(e.template).split('?')[0]) && /\/(admin|debug|internal|_debug|__debug|actuator|graphiql|staging|test)(\/|$|\?)/i.test(e.template)) {
       F.push(finding(origin, 'heuristic', 'sensitive-route', e.id, { severity: 'medium', endpointId: e.id, title: `Internal-looking route in use: ${truncate(e.template, 100)}`, detail: `Statuses ${Object.keys(e.statuses).join(', ')}`, evidence: e.examples[0] || '' }));
     }
   }
@@ -285,30 +300,38 @@ export async function findHidden({ origin }) {
       }
     }
     for (const c of p.comments || []) {
-      if (!/(todo|fixme|hack|debug|password|passwd|api|key|token|admin|internal|staging|test|deprecated|remove|http)/i.test(c) || seen.has(c)) continue;
+      const strong = /\b(password|passwd|secret|api[_ -]?key|private[_ -]?key|access[_ -]?token|credentials?)\b/i.test(c);
+      const notable = strong || /\b(todo|fixme|hack|xxx|debug|admin|internal|staging|deprecated|remove (this|before)|do not (ship|commit))\b/i.test(c) || isInterestingPath((c.match(/https?:\/\/\S+|\/[\w./-]{3,}/) || [''])[0]);
+      if (!notable || seen.has(c)) continue;
       seen.add(c);
-      F.push(finding(origin, 'heuristic', 'html-comment', c, { severity: /password|passwd|secret|token|key/i.test(c) ? 'medium' : 'low', title: `HTML comment: ${truncate(c, 80)}`, detail: truncate(c, 400), evidence: p.url }));
+      F.push(finding(origin, 'heuristic', 'html-comment', c, { severity: strong ? 'medium' : 'low', title: `HTML comment: ${truncate(c, 80)}`, detail: truncate(c, 400), evidence: p.url }));
     }
     for (const l of p.hiddenLinks || []) {
       if (seen.has(l.href)) continue;
       seen.add(l.href);
-      F.push(finding(origin, 'heuristic', 'hidden-link', l.href, { severity: INTERESTING_PATH.test(l.href) ? 'low' : 'info', title: `Hidden link: ${truncate(l.href.replace(origin, ''), 90)}`, detail: l.text || '', evidence: p.url }));
+      F.push(finding(origin, 'heuristic', 'hidden-link', l.href, { severity: isInterestingPath(l.href) ? 'low' : 'info', title: `Hidden link: ${truncate(l.href.replace(origin, ''), 90)}`, detail: l.text || '', evidence: p.url }));
     }
-    for (const el of p.hiddenElements || []) {
-      const k = el.text.slice(0, 80);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      F.push(finding(origin, 'heuristic', 'hidden-element', k, { severity: 'info', title: `Hidden <${el.tag}${el.id ? '#' + el.id : ''}> with content`, detail: truncate(el.text, 300), evidence: p.url }));
-    }
+    // hidden elements are mostly menus and modals: one summary per page, not one finding each
+    const els = (p.hiddenElements || []).filter((el) => { const k = el.text.slice(0, 80); if (seen.has(k)) return false; seen.add(k); return true; });
+    if (els.length) F.push(finding(origin, 'heuristic', 'hidden-element', `${p.url}|${els.length}`, {
+      severity: 'info', title: `${els.length} hidden element${els.length > 1 ? 's' : ''} with content on ${truncate(p.template || p.url, 70)}`,
+      detail: els.slice(0, 8).map((el) => `<${el.tag}${el.id ? '#' + el.id : ''}> ${truncate(el.text, 80)}`).join('\n'), evidence: p.url }));
+    // data-* URLs: only API-looking, interesting or off-site ones (not plain page links, CSS or images)
     for (const d of p.dataUrls || []) {
       if (seen.has(d.value)) continue;
       seen.add(d.value);
-      F.push(finding(origin, 'heuristic', 'data-attribute-url', d.value, { severity: 'info', title: `URL in ${d.attr}: ${truncate(d.value, 90)}`, detail: '', evidence: p.url }));
+      let du;
+      try { du = new URL(d.value, p.url); } catch { continue; }
+      if (STATIC_FILE.test(du.pathname)) continue;
+      const offSite = !ownScriptSite(du.hostname, origin);
+      if (!offSite && guessCategory(du.pathname + du.search) !== 'api' && !isInterestingPath(du.pathname)) continue;
+      F.push(finding(origin, 'heuristic', 'data-attribute-url', d.value, { severity: 'info', title: `URL in ${d.attr}: ${truncate(d.value, 90)}`, detail: offSite ? 'Points to another site.' : '', evidence: p.url }));
     }
   }
 
   // 7) site hygiene
-  const missing = Object.entries(site.securityHeaders || {}).filter(([, v]) => !v).map(([k]) => k);
+  // access-control-allow-origin is recorded for context, but NOT sending it is the safe default
+  const missing = Object.entries(site.securityHeaders || {}).filter(([k, v]) => !v && k !== 'access-control-allow-origin').map(([k]) => k);
   if (missing.length) F.push(finding(origin, 'heuristic', 'headers', 'missing', { severity: 'low', title: `Missing security headers: ${missing.join(', ')}`, detail: '', evidence: origin }));
   const trackers = Object.entries(site.hosts || {}).filter(([, v]) => v.categories.tracker || v.categories.beacon);
   if (trackers.length) F.push(finding(origin, 'heuristic', 'trackers', 'all', { severity: 'info', title: `${trackers.length} tracking/analytics hosts`, detail: trackers.map(([h, v]) => `${h}(${v.count})`).join(' '), evidence: '' }));

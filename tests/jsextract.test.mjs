@@ -34,3 +34,24 @@ test('robots and sitemap parsing', () => {
   assert.deepEqual(r.sitemaps, ['https://x.com/sm.xml']);
   assert.deepEqual(parseSitemap('<urlset><url><loc>https://x.com/a</loc></url></urlset>').locs, ['https://x.com/a']);
 });
+
+test('live-site filters: static files, junk strings, third-party APIs, categories, interesting paths', async () => {
+  const { STATIC_FILE, PREPROD_HOST, junkPath, thirdPartyApi, guessCategory, isInterestingPath } = await import('../lib/jsextract.js');
+  assert.ok(STATIC_FILE.test('/cdn/shopifycloud/checkout-web/assets/c1/bcb24314.DSvDSJYQ.js'));
+  assert.ok(STATIC_FILE.test('/assets/cube-transformed.glb'));
+  assert.ok(!STATIC_FILE.test('/api/v2/products'));
+  for (const p of ['/%7D,%7Bbegin:/@', '/a/b/c', '/{id}/{id}', '//cdn', '/', '/123', '/0:00']) assert.ok(junkPath(p), p);
+  for (const p of ['/users/@me', '/api/v1/ping', '/a']) assert.ok(!junkPath(p), p);
+  assert.ok(thirdPartyApi(new URL('https://api.permutive.app/ctx/v1/segment')));
+  assert.ok(thirdPartyApi(new URL('https://example.net/graphql')));
+  assert.ok(!thirdPartyApi(new URL('https://github.com/zloirock/core-js/blob/v3.40.0/LICENSE')));
+  assert.ok(!thirdPartyApi(new URL('https://spec.openapis.org/oas/3.1/dialect/base')));
+  assert.ok(PREPROD_HOST.test('federated-id.stage.api.bbc.co.uk') && PREPROD_HOST.test('api-staging.example.com') && !PREPROD_HOST.test('www.testudo.com'));
+  assert.equal(guessCategory('/w/index.php?title=Special:Search'), 'api');
+  assert.equal(guessCategory('/wiki/Special:Random'), 'document');
+  assert.equal(guessCategory('/api/v1/whoami'), 'api');
+  assert.equal(guessCategory('/firefox/landing/tech/'), 'document');
+  assert.ok(!isInterestingPath('/box/supernav-python-downloads/'));
+  assert.ok(!isInterestingPath('https://console.python.org/'));
+  assert.ok(isInterestingPath('https://x.org/admin/users') && isInterestingPath('/.env') && isInterestingPath('/api/debug?x=1'));
+});
