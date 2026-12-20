@@ -46,3 +46,8 @@ test('digest never contains values; masking hides the middle', () => {
   assert.ok(!d.includes('SECRET'));
   assert.equal(maskValue('abcdefghijkl'), 'abc••••••jkl');
 });
+
+test('access/refresh/id tokens are auth tokens, not CSRF tokens', () => {
+  for (const key of ['access_token', 'refresh_token', 'id_token']) assert.equal(classifyEntry(key, 'x').kind, 'auth-token', key);
+  for (const key of ['csrf_token', 'XSRF-TOKEN', '_token']) assert.equal(classifyEntry(key, 'x').kind, 'csrf', key);
+});

@@ -1,0 +1,186 @@
+// End-to-end simulation of SiteLore's background page in Node: fake IndexedDB, mocked browser.*,
+// synthetic webRequest traffic, content-script messages, then every dashboard handler.
+// Run: npm install && npm run e2e   (the technology step downloads the webappanalyzer rules; offline it is skipped)
+import 'fake-indexeddb/auto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const REPO = pathToFileURL(path.resolve(process.argv[2] || '.')).href;
+const ORIGIN = 'https://shop.test';
+const TAB = { id: 7, url: ORIGIN + '/products' };
+const sender = { tab: TAB };
+const ev = () => { const fns = []; return { addListener: (f) => fns.push(f), removeListener() {}, fns, fire: (...a) => fns.map((f) => f(...a)) }; };
+const store = {};
+const storageChanged = ev();
+const filters = new Map();
+const results = [];
+const ok = (name, cond, extra = '') => { results.push([cond ? 'PASS' : 'FAIL', name, extra]); };
+
+globalThis.browser = {
+  storage: { local: {
+    get: async (k) => (k == null ? { ...store } : typeof k === 'string' ? (k in store ? { [k]: structuredClone(store[k]) } : {}) : Object.fromEntries(Object.keys(k).map((x) => [x, store[x] ?? k[x]]))),
+    set: async (o) => { for (const [k, v] of Object.entries(o)) { const old = store[k]; store[k] = structuredClone(v); storageChanged.fire({ [k]: { oldValue: old, newValue: v } }, 'local'); } },
+  }, onChanged: storageChanged },
+  runtime: { onMessage: ev(), sendMessage: async () => {}, getURL: (p) => 'moz-extension://x/' + p, openOptionsPage() {} },
+  tabs: { query: async () => [TAB], onActivated: ev(), onUpdated: ev(), onRemoved: ev(), executeScript: async () => [], sendMessage: async () => {}, create: async () => ({}) },
+  browserAction: { setBadgeBackgroundColor() {}, setBadgeText() {} },
+  contentScripts: { register: async (o) => { browser._registered.push(o); return { unregister: async () => { browser._registered.splice(browser._registered.indexOf(o), 1); } }; } },
+  _registered: [],
+  cookies: {
+    getAll: async () => [
+      { name: 'sid', value: 'a8f3k2j4h5g6f7d8s9a0', domain: 'shop.test', path: '/', httpOnly: false, secure: false, sameSite: 'no_restriction', session: true, hostOnly: true, storeId: '0' },
+      { name: '_ga', value: 'GA1.1.12345.67890', domain: '.shop.test', path: '/', httpOnly: false, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 400 * 86400, hostOnly: false, storeId: '0' },
+    ],
+    onChanged: ev(),
+  },
+  permissions: { contains: async () => false },
+  webRequest: {
+    onBeforeRequest: ev(), onSendHeaders: ev(), onHeadersReceived: ev(), onBeforeRedirect: ev(), onCompleted: ev(), onErrorOccurred: ev(), onBeforeSendHeaders: ev(),
+    filterResponseData: (id) => { const f = { write() {}, close() {}, disconnect() {} }; filters.set(id, f); return f; },
+  },
+};
+
+const t0 = Date.now();
+await import(`${REPO}/background/main.js`);
+const call = async (type, payload = {}, from = undefined) => {
+  const [p] = browser.runtime.onMessage.fire({ type, ...payload }, from || {});
+  const r = await p;
+  if (r && r.error) throw new Error(`${type}: ${r.error}`);
+  return r;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await sleep(50);
+
+// ---- capture on
+await call('toggleCapture', { origin: ORIGIN, on: true });
+await sleep(150);
+ok('content script registered only for the captured site', browser._registered.length === 1 && browser._registered[0].matches.join() === 'https://shop.test/*', JSON.stringify(browser._registered.map((r) => r.matches)));
+ok('runtime watcher not registered by default', !browser._registered.some((r) => r.js[0].file.includes('watch')));
+
+// ---- synthetic traffic
+let rid = 0;
+const enc = new TextEncoder();
+function request({ url, type = 'xmlhttprequest', method = 'GET', status = 200, ct = 'application/json', body, reqBody, headers = [], error }) {
+  const id = String(++rid);
+  const now = performance.timeOrigin + performance.now();
+  const wr = browser.webRequest;
+  wr.onBeforeRequest.fire({ requestId: id, tabId: TAB.id, url, method, type, timeStamp: now, documentUrl: type === 'main_frame' ? undefined : TAB.url, originUrl: TAB.url,
+    requestBody: reqBody ? { raw: [{ bytes: enc.encode(reqBody).buffer }] } : undefined });
+  wr.onSendHeaders.fire({ requestId: id, requestHeaders: [{ name: 'Authorization', value: 'Bearer abc.def.ghi' }, { name: 'X-Client', value: '1' }] });
+  if (error) { wr.onErrorOccurred.fire({ requestId: id, error, timeStamp: now + 5 }); return; }
+  wr.onHeadersReceived.fire({ requestId: id, statusCode: status, responseHeaders: [{ name: 'Content-Type', value: ct }, ...headers] });
+  const f = filters.get(id);
+  if (f) { filters.delete(id); if (body != null) f.ondata({ data: enc.encode(body).buffer }); f.onstop(); }
+  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: false, responseSize: body?.length || 100, timeStamp: now + 12, url });
+}
+function round(v) {
+  request({ url: ORIGIN + '/products', type: 'main_frame', ct: 'text/html; charset=utf-8', body: '<html></html>', headers: [
+    { name: 'Server', value: 'nginx/1.25.3' }, { name: 'X-Powered-By', value: 'Next.js 14.1.0' }, { name: 'Set-Cookie', value: 'sid=a8f3; Path=/' },
+    ...(v === 1 ? [{ name: 'Content-Security-Policy', value: "default-src 'self'" }] : [])] });
+  request({ url: ORIGIN + `/_next/static/chunks/main-${v === 1 ? '3f9a1c2b' : '77aa00ff'}.js`, type: 'script', ct: 'application/javascript', body: 'fetch("/api/v2/admin/stats")' });
+  request({ url: ORIGIN + '/api/v2/products/123', body: JSON.stringify({ id: 123, name: 'Lamp', price: 9.5, tags: ['a'], ...(v === 2 ? { internal_notes: 'x', supplier_email: 'a@b.c' } : {}) }) });
+  request({ url: ORIGIN + '/api/v2/products/456', body: JSON.stringify({ id: 456, name: 'Desk', price: 99, tags: [] }) });
+  request({ url: ORIGIN + '/api/v1/feed', status: v === 1 ? 200 : 404, body: v === 1 ? '{"items":[]}' : '' });
+  request({ url: ORIGIN + '/graphql', method: 'POST', reqBody: JSON.stringify({ operationName: 'GetCart', query: 'query GetCart { cart { id items { id qty } } }' }), body: JSON.stringify({ data: { cart: { id: 'c1', items: [{ id: 1, qty: 2 }] } } }) });
+  request({ url: 'https://cdn.images.test/p/123.jpg', type: 'image', ct: 'image/jpeg' });
+  request({ url: 'https://www.google-analytics.com/g/collect?v=2&tid=G-1', type: 'ping', ct: 'text/plain', status: 204 });
+  request({ url: ORIGIN + '/api/v2/stream', ct: 'text/event-stream', body: 'data: {"x":1}\n\n' });
+  request({ url: ORIGIN + '/api/v2/broken', error: 'NS_ERROR_NET_RESET' });
+}
+round(1);
+await call('pageInfo', { page: { url: TAB.url, title: 'Products', ts: Date.now(), scripts: [ORIGIN + '/_next/static/chunks/main-3f9a1c2b.js'], meta: { generator: 'Next.js' }, feeds: [{ href: '/feed.xml', type: 'rss' }], forms: [{ method: 'POST', action: ORIGIN + '/login', fields: [{ name: 'email' }, { name: 'csrf', hidden: true, value: 'tok123' }] }], comments: ['TODO remove /debug route'], links: [], hiddenLinks: [{ href: ORIGIN + '/admin' }], hiddenElements: [], dataUrls: [], text: 'Lamp Desk' },
+  inline: [{ kind: 'window.__NEXT_DATA__', text: JSON.stringify({ props: { pageProps: { user: { id: 1, role: 'admin' } } }, buildId: 'abc' }) }] }, sender);
+await call('storageSnapshot', { scope: ORIGIN, url: TAB.url, local: { access_token: { value: 'eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.', size: 40 }, theme: { value: 'dark', size: 8 } }, session: {}, idb: [{ name: 'keyval-store', version: 1 }] }, sender);
+await sleep(1800); // pipeline flush is 1.5 s
+
+// ---- dashboard handlers
+const eps = await call('getEndpoints', { origin: ORIGIN });
+const tpl = eps.map((e) => `${e.method} ${e.template}`);
+ok('endpoints templated and deduped', tpl.includes('GET /api/v2/products/{id}') && eps.find((e) => e.template === '/api/v2/products/{id}').hits === 2, tpl.join(' | '));
+ok('graphql operation captured', tpl.some((t) => /graphql#GetCart/.test(t)));
+ok('JSON schema inferred from teed body', !!eps.find((e) => e.template === '/api/v2/products/{id}')?.schema);
+ok('inline __NEXT_DATA__ captured as endpoint', eps.some((e) => e.method === 'INLINE'));
+ok('stream response not teed', !eps.find((e) => e.template === '/api/v2/stream')?.schema);
+ok('network error recorded', !!eps.find((e) => e.template === '/api/v2/broken')?.statuses?.NS_ERROR_NET_RESET);
+ok('auth kind recorded without value', eps.find((e) => e.template === '/api/v2/products/{id}')?.auth?.includes('bearer'));
+const site = await call('getSite', { origin: ORIGIN });
+ok('static assets rolled up', site.assets?.image?.count === 1);
+ok('third-party host flagged', site.hosts['cdn.images.test']?.thirdParty === true);
+ok('built-in tech rules', Object.keys(site.tech).length > 0, Object.keys(site.tech).join(', '));
+const reqs = await call('getRequests', { origin: ORIGIN });
+ok('request log written', reqs.length === 10, String(reqs.length));
+const st = await call('getStorage', { origin: ORIGIN });
+ok('access_token classified as auth token', st.entries.find((e) => e.key === 'access_token')?.kind === 'auth-token');
+ok('cookies and web storage captured', st.entries.some((e) => e.area === 'cookie' && e.key === 'sid') && st.entries.some((e) => e.area === 'local' && e.key === 'access_token'), st.entries.map((e) => `${e.area}:${e.key}:${e.kind}`).join(' '));
+const hidden = await call('findHidden', { origin: ORIGIN });
+const findings = await call('getFindings', { origin: ORIGIN });
+ok('hidden finder produced findings', findings.length > 0, `${findings.length}: ${[...new Set(findings.map((f) => f.type))].join(', ')}`);
+const sk = await call('detectSketchy', { origin: ORIGIN });
+ok('sketchy score computed', typeof sk.score === 'number', sk.message);
+
+// ---- AI off by default
+const ai = await call('aiStatus');
+ok('AI off by default', ai.enabled === false);
+let aiErr = '';
+try { await call('analyze', { origin: ORIGIN }); } catch (e) { aiErr = e.message; }
+ok('analyze refuses cleanly with AI off', /AI/.test(aiErr), aiErr.slice(0, 90));
+
+// ---- history: baseline, then a changed round
+const c1 = await call('checkpoint', { origin: ORIGIN });
+ok('baseline checkpoint', /Baseline/.test(c1.message), c1.message);
+round(2);
+await sleep(1800);
+const c2 = await call('checkpoint', { origin: ORIGIN });
+const hist = await call('getHistory', { origin: ORIGIN });
+const areas = hist[0].changes.map((c) => c.area);
+ok('second checkpoint finds changes', hist.length === 2 && !hist[0].baseline, c2.message);
+for (const a of ['schema', 'status', 'deploy', 'headers']) ok(`history detects ${a}`, areas.includes(a), hist[0].changes.map((c) => c.title).join(' | '));
+const summ = await call('historySummary', { origin: ORIGIN });
+ok('history summary for popup', !!summ.last, JSON.stringify(summ.last));
+
+// ---- technology detection with the real open-source rules (network)
+let techMsg = '';
+try { techMsg = (await call('updateTechDb')).message; } catch (e) { techMsg = 'ERR ' + e.message; }
+const online = /fingerprints loaded/.test(techMsg);
+if (!online) results.push(['SKIP', 'technology detection (rules could not be downloaded)', techMsg]);
+else {
+ok('webappanalyzer rules downloaded', true, techMsg);
+const spec = await call('techSpec', {}, sender);
+ok('tech probe spec served to captured tab', spec && spec.js.length > 500 && spec.dom.length > 100, spec ? `js ${spec.js.length}, dom ${spec.dom.length}` : 'null');
+await call('pageTech', { probe: { url: TAB.url, meta: { generator: ['Next.js'] }, js: { 'next.version': '14.1.0', __NEXT_DATA__: true, 'React.version': '18.3.1' }, dom: {}, html: '<div id="__next"></div>', scripts: '', text: '', scriptSrc: [ORIGIN + '/_next/static/chunks/main-77aa00ff.js', 'https://www.googletagmanager.com/gtag/js?id=G-1'] } }, sender);
+await call('detectTech', { origin: ORIGIN });
+const site2 = await call('getSite', { origin: ORIGIN });
+const tech = Object.entries(site2.tech).filter(([, t]) => t.source === 'webappanalyzer').map(([n, t]) => `${n}${t.version ? ' ' + t.version : ''}`);
+ok('technologies detected with versions', tech.some((t) => t === 'Nginx 1.25.3') && tech.some((t) => t.startsWith('Next.js 14.1')), tech.join(', '));
+ok('no case-duplicate tech entries', new Set(Object.keys(site2.tech).map((k) => k.toLowerCase())).size === Object.keys(site2.tech).length, Object.keys(site2.tech).join(', '));
+ok('rule source recorded', site2.techSource?.license === 'GPL-3.0');
+const tstat = await call('techDbStatus');
+ok('tech status for settings', tstat.count > 3000, `${tstat.count} technologies`);
+}
+
+// ---- export / report / import / wipe
+const exp = await call('exportSite', { origin: ORIGIN });
+ok('export masks storage values', exp.storageValuesMasked && !JSON.stringify(exp.storage).includes('a8f3k2j4h5g6f7d8s9a0'));
+ok('export includes history', exp.history?.length === 2);
+ok('export has no API keys', !JSON.stringify(exp).includes('apiKey'));
+const { markdownReport } = await import(`${REPO}/lib/report.js`);
+const md = markdownReport(exp);
+ok('markdown report renders', md.includes('## Endpoints') && md.includes('## Change history') && (!online || md.includes('webappanalyzer')));
+await call('wipeSite', { origin: ORIGIN });
+ok('wipe clears the site', (await call('getEndpoints', { origin: ORIGIN })).length === 0 && (await call('getHistory', { origin: ORIGIN })).length === 0);
+await call('importSite', { data: exp });
+ok('import restores endpoints and history', (await call('getEndpoints', { origin: ORIGIN })).length === eps.length && (await call('getHistory', { origin: ORIGIN })).length === 2);
+
+// ---- capture off: traffic ignored
+await call('toggleCapture', { origin: ORIGIN, on: false });
+await sleep(150);
+const before = (await call('getRequests', { origin: ORIGIN })).length;
+request({ url: ORIGIN + '/api/v2/products/789', body: '{"id":789}' });
+await sleep(1700);
+ok('capture off: nothing recorded', (await call('getRequests', { origin: ORIGIN })).length === before);
+ok('capture off: content scripts unregistered', browser._registered.length === 0, String(browser._registered.length));
+
+for (const [s, n, x] of results) console.log(`${s}  ${n}${x ? `  [${x}]` : ''}`);
+const fails = results.filter((r) => r[0] === 'FAIL').length;
+console.log(`\n${results.filter((r) => r[0] === 'PASS').length} passed, ${fails} failed, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+process.exit(fails ? 1 : 0);

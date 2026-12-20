@@ -6,9 +6,13 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/",
-    "lint": "npx web-ext lint --ignore-files tests package.json docs",
-    "start": "npx web-ext run --ignore-files tests docs",
-    "build": "npx web-ext build --ignore-files tests package.json docs --overwrite-dest"
+    "lint": "npx web-ext lint --ignore-files tests scripts package.json docs",
+    "start": "npx web-ext run --ignore-files tests scripts docs",
+    "build": "npx web-ext build --ignore-files tests scripts package.json docs --overwrite-dest",
+    "e2e": "node scripts/simulate.mjs ."
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "fake-indexeddb": "^6.0.0"
+  }
 }

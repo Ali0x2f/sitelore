@@ -111,11 +111,22 @@ SiteLore only injects scripts into sites **you switched capture on for** (regist
 git clone https://github.com/Ali0x2f/sitelore.git
 ```
 
+Requires **Firefox 140 or later** (desktop; 142+ on Android).
+
 1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
 2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
 3. Pin the 📜 icon, open any site, switch **capture on** in the popup and reload the page.
 
 > Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
+
+**Development checks**
+
+```bash
+npm install        # one dev dependency: fake-indexeddb
+npm test           # unit tests for the pure modules
+npm run e2e        # runs the real background code against synthetic traffic in Node
+npm run lint       # web-ext lint (addons.mozilla.org rules)
+```
 
 ## 🧑‍💻 Usage
 

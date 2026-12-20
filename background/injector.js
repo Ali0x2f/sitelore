@@ -11,7 +11,15 @@ function patterns(settings) {
   return [...new Set(settings.enabledSites.map((o) => { const u = safeUrl(o); return u ? `${u.protocol}//${u.hostname}/*` : null; }).filter(Boolean))];
 }
 
-export async function syncContentScripts() {
+// Registrations run one at a time: toggling capture and the settings listener both trigger a sync,
+// and two overlapping syncs could otherwise each register a copy.
+let chain = Promise.resolve();
+export function syncContentScripts() {
+  chain = chain.then(doSync, doSync);
+  return chain;
+}
+
+async function doSync() {
   const s = await getSettings();
   const old = regs;
   regs = [];

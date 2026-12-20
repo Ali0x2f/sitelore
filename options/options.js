@@ -59,6 +59,12 @@ async function load() {
 }
 
 $('save').onclick = async () => {
+  // Firefox requires consent before website content can go to an AI provider. Ask first, inside the click.
+  let consent = true;
+  if ($('bulkProvider').value !== 'none') {
+    try { consent = await browser.permissions.request({ data_collection: ['websiteContent'] }); } catch { consent = true; }
+    if (!consent) $('bulkProvider').value = 'none';
+  }
   const provs = {};
   document.querySelectorAll('.prov').forEach((row) => { provs[row.dataset.name] = readRow(row); });
   await send('saveSettings', { patch: {
@@ -80,7 +86,7 @@ $('save').onclick = async () => {
       providers: provs,
     },
   } });
-  $('saved').textContent = '✓ Saved';
+  $('saved').textContent = consent ? '✓ Saved' : '✓ Saved. AI stays off because the data-sharing permission was declined.';
   setTimeout(() => { $('saved').textContent = ''; }, 2500);
 };
 async function techStatus() {

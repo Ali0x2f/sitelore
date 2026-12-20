@@ -11,7 +11,6 @@ export function h(tag, attrs = {}, ...children) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
-    else if (k === 'html') el.innerHTML = v; // only ever used with static strings
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const c of children.flat()) {

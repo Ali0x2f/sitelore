@@ -108,6 +108,10 @@ async function run(origin, page = null) {
   });
   const now = Date.now();
   for (const r of found) {
+    // fold a built-in entry with the same name in another case ("nginx" vs "Nginx") into this one
+    for (const k of Object.keys(site.tech)) {
+      if (k !== r.name && k.toLowerCase() === r.name.toLowerCase()) { site.tech[r.name] = { ...site.tech[k], ...(site.tech[r.name] || {}) }; delete site.tech[k]; }
+    }
     const old = site.tech[r.name] || {};
     site.tech[r.name] = {
       ...old, kind: r.cats[0] || old.kind || 'other', cats: r.cats, version: r.version || old.version || '',

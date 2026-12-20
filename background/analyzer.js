@@ -26,9 +26,20 @@ Leads are for authorised security review and content discovery; only list things
 
 export const AI_OFF_MESSAGE = 'AI is off. Everything else in Sitelore works without it. To add AI explanations, pick a provider in Settings.';
 
+/** Firefox data-collection consent: sending site content to an AI provider is an optional permission. */
+export async function aiConsent() {
+  try { return await browser.permissions.contains({ data_collection: ['websiteContent'] }); } catch { return true; } // API missing: nothing to check
+}
+
+const NO_CONSENT = 'AI is off: Firefox has not been given permission to share website content with an AI provider. Save the provider again in settings to be asked.';
+async function requireConsent() {
+  const s = await getSettings();
+  if (s.llm.bulkProvider && s.llm.bulkProvider !== 'none' && !(await aiConsent())) throw new Error(NO_CONSENT); // 'none' gets the AI-off message later
+}
+
 export async function aiEnabled() {
   const s = await getSettings();
-  return !!s.llm.bulkProvider && s.llm.bulkProvider !== 'none';
+  return !!s.llm.bulkProvider && s.llm.bulkProvider !== 'none' && (await aiConsent());
 }
 
 function providerFor(settings, tier) {
@@ -74,6 +85,7 @@ export async function estimate({ origin }) {
 }
 
 export async function analyze({ origin }) {
+  await requireConsent();
   const settings = await getSettings();
   await pipeline.flush();
   const bulk = providerFor(settings, 'bulk');
@@ -179,6 +191,7 @@ const SYS_CHAT = `You answer questions about one website using ONLY the knowledg
 If the KB does not contain the answer, say so and suggest what to capture or scan next. Be concise.`;
 
 export async function chat({ origin, question }) {
+  await requireConsent();
   const settings = await getSettings();
   const { name, cfg } = providerFor(settings, 'synth');
   const [site, eps, findings, prev] = await Promise.all([
