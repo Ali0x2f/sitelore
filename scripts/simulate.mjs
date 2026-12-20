@@ -23,7 +23,7 @@ globalThis.browser = {
     set: async (o) => { for (const [k, v] of Object.entries(o)) { const old = store[k]; store[k] = structuredClone(v); storageChanged.fire({ [k]: { oldValue: old, newValue: v } }, 'local'); } },
   }, onChanged: storageChanged },
   runtime: { onMessage: ev(), sendMessage: async () => {}, getURL: (p) => 'moz-extension://x/' + p, openOptionsPage() {} },
-  tabs: { query: async () => [TAB], onActivated: ev(), onUpdated: ev(), onRemoved: ev(), executeScript: async () => [], sendMessage: async () => {}, create: async () => ({}) },
+  tabs: { query: async () => [TAB], onActivated: ev(), onUpdated: ev(), onRemoved: ev(), executeScript: async (id, o) => (browser._probe && o.code ? [browser._probe] : []), get: async (id) => (id === 77 ? { id: 77, url: 'https://blog.other.test/post/1', status: 'complete' } : { ...TAB, status: 'complete' }), sendMessage: async () => {}, create: async () => ({}) },
   browserAction: { setBadgeBackgroundColor() {}, setBadgeText() {} },
   contentScripts: { register: async (o) => { browser._registered.push(o); return { unregister: async () => { browser._registered.splice(browser._registered.indexOf(o), 1); } }; } },
   _registered: [],
@@ -157,6 +157,16 @@ ok('no case-duplicate tech entries', new Set(Object.keys(site2.tech).map((k) => 
 ok('rule source recorded', site2.techSource?.license === 'GPL-3.0');
 const tstat = await call('techDbStatus');
 ok('tech status for settings', tstat.count > 3000, `${tstat.count} technologies`);
+// popup quick glance on a site that is NOT captured: one page probe + its document headers, nothing stored
+browser.webRequest.onHeadersReceived.fire({ requestId: 'g1', tabId: 77, type: 'main_frame', url: 'https://blog.other.test/post/1', statusCode: 200, responseHeaders: [{ name: 'Server', value: 'nginx/1.24.0' }, { name: 'X-Powered-By', value: 'PHP/8.2.1' }] });
+browser._probe = { url: 'https://blog.other.test/post/1', meta: { generator: ['WordPress 6.5.2'] }, js: { jQuery: true, 'jQuery.fn.jquery': '3.7.1' }, dom: {}, html: '<link rel="stylesheet" href="/wp-content/themes/x/style.css">', scripts: '', text: '', scriptSrc: ['https://blog.other.test/wp-includes/js/jquery/jquery.min.js?ver=3.7.1'] };
+const g = await call('techGlance', { tabId: 77 });
+const gn = g.items.map((t) => `${t.name}${t.version ? ' ' + t.version : ''}`);
+ok('popup glance works on an uncaptured site', ['WordPress 6.5.2', 'Nginx 1.24.0', 'PHP 8.2.1', 'jQuery 3.7.1'].every((x) => gn.includes(x)), gn.join(', '));
+ok('popup glance stores nothing for uncaptured sites', !(await call('listSites')).some((x) => x.origin === 'https://blog.other.test'));
+browser._probe = null;
+const g2 = await call('techGlance', { tabId: TAB.id });
+ok('popup glance on a captured site includes the stored stack', g2.items.some((t) => t.name === 'Next.js'), g2.items.map((t) => t.name).join(', '));
 }
 
 // ---- export / report / import / wipe

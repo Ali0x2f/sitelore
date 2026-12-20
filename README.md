@@ -115,7 +115,7 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 
 1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
 2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
-3. Pin the 📜 icon, open any site, switch **capture on** in the popup and reload the page.
+3. Pin the 📜 icon and open any site. The popup shows **what the site is built with** right away; click **Capture & reload** to start recording it.
 
 > Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
 
@@ -161,6 +161,7 @@ flowchart LR
 SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, web servers, CDNs, analytics, tag managers, payment providers, A/B testing tools and more, with versions when they can be read) using the **[webappanalyzer](https://github.com/enthec/webappanalyzer)** fingerprint rules: an open-source (**GPL-3.0**), community-maintained fork of the rules Wappalyzer published before it went closed-source.
 
 - **Not bundled.** SiteLore stays MIT. The rules are downloaded by your browser from the webappanalyzer repository the first time they are needed (about 3.5 MB, nothing about you or your sites is sent) and refreshed weekly. You can point SiteLore at a fork or a self-hosted copy in Settings, or turn detection off.
+- **Quick glance in the popup, on any site.** Click the 📜 icon: SiteLore reads the open page once (read-only), plus its response headers and cookies, and lists the stack grouped by category (CMS, frameworks, server, CDN, analytics…) with versions. Nothing is stored for sites you aren't capturing.
 - **Matched locally** against what SiteLore already sees on captured sites: document response headers, cookies, script URLs, XHR hosts and page URLs, plus a read-only page probe (meta tags, JS globals, DOM selectors, HTML).
 - **Wappalyzer-compatible engine** (`lib/techdb.js`): versions (`\;version:\1`), confidence, `implies`, `requires`, `requiresCategory` and `excludes`, with bounded quantifiers to avoid ReDoS.
 - A small set of built-in rules still works offline if the rules can't be downloaded.

@@ -26,7 +26,7 @@ async function doSync() {
   for (const r of old) await r.unregister().catch(() => {});
   const matches = patterns(s);
   if (!matches.length) return;
-  regs.push(await browser.contentScripts.register({ matches, js: [{ file: 'content/content.js' }], runAt: 'document_idle' }));
+  regs.push(await browser.contentScripts.register({ matches, js: [{ file: 'content/techprobe.js' }, { file: 'content/content.js' }], runAt: 'document_idle' }));
   if (s.deepWatch) {
     regs.push(await browser.contentScripts.register({ matches, js: [{ file: 'content/watch.js' }], runAt: 'document_start', allFrames: true }));
   }
@@ -37,7 +37,8 @@ export async function injectNow(origin) {
   const tabs = await browser.tabs.query({});
   for (const t of tabs) {
     if (originOf(t.url) !== origin) continue;
-    browser.tabs.executeScript(t.id, { file: 'content/content.js', runAt: 'document_idle' }).catch(() => {});
+    browser.tabs.executeScript(t.id, { file: 'content/techprobe.js', runAt: 'document_idle' })
+      .then(() => browser.tabs.executeScript(t.id, { file: 'content/content.js', runAt: 'document_idle' })).catch(() => {});
   }
 }
 

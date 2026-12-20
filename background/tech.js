@@ -152,3 +152,76 @@ export async function detectNow({ origin }) {
   await pipeline.flush();
   return { ...r, message: db ? `${r.found} technologies matched (${SOURCE.name} rules)` : 'Fingerprint rules not downloaded yet. Check your connection or update them in settings.' };
 }
+
+// ------------------------------------------------------------------ Quick glance (popup)
+// "What is this site built with?" for ANY page, captured or not. Uses the last top-level response
+// headers of the tab (kept in memory only), the tab's cookies, and one read-only page probe run when
+// the popup opens. Nothing is stored unless the site is being captured.
+const tabDocs = new Map();     // tabId -> { url, headers }
+const glanceCache = new Map(); // tabId -> { url, ts, result }
+
+export function startTabWatch() {
+  browser.webRequest.onHeadersReceived.addListener((d) => {
+    if (d.tabId == null || d.tabId < 0 || (d.type && d.type !== 'main_frame')) return;
+    const headers = {};
+    for (const hd of d.responseHeaders || []) {
+      const k = hd.name.toLowerCase();
+      if (k === 'set-cookie') continue;
+      const list = headers[k] || (headers[k] = []);
+      if (list.length < 4) list.push(String(hd.value || '').slice(0, 300));
+    }
+    tabDocs.set(d.tabId, { url: d.url, headers });
+    glanceCache.delete(d.tabId);
+  }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['responseHeaders']);
+  browser.tabs.onRemoved.addListener((id) => { tabDocs.delete(id); glanceCache.delete(id); });
+}
+
+async function tabCookies(url) {
+  const q = { url };
+  let list;
+  try { list = await browser.cookies.getAll(q); } catch { try { list = await browser.cookies.getAll({ ...q, firstPartyDomain: null }); } catch { list = []; } }
+  return Object.fromEntries(list.map((c) => [c.name.toLowerCase(), String(c.value ?? '').slice(0, 300)]));
+}
+
+const shape = (r) => ({ name: r.name, version: r.version || '', cats: r.cats || [], confidence: r.confidence, website: r.website, description: truncate(r.description || '', 200), evidence: truncate((Array.isArray(r.evidence) ? r.evidence.join(' · ') : r.evidence) || '', 200) });
+
+export async function glance({ tabId }) {
+  const s = await getSettings();
+  if (!s.techDetect) return { off: true, items: [] };
+  await loadDb();
+  if (!db) return { pending: !!downloading, items: [], message: downloading ? 'Downloading the open-source fingerprint rules (first run)…' : 'Fingerprint rules are not downloaded yet. Check your connection or update them in Settings.' };
+  const tab = await browser.tabs.get(tabId);
+  const u = safeUrl(tab.url);
+  if (!u || !/^https?:$/.test(u.protocol)) return { items: [] };
+  const cached = glanceCache.get(tabId);
+  if (cached && cached.url === tab.url && Date.now() - cached.ts < 60000 && tab.status === 'complete') return cached.result;
+
+  const doc = tabDocs.get(tabId);
+  const headers = doc && safeUrl(doc.url)?.origin === u.origin ? doc.headers : {};
+  let page = null;
+  let probeBlocked = false;
+  try {
+    await browser.tabs.executeScript(tabId, { file: '/content/techprobe.js', runAt: 'document_end' });
+    [page] = await browser.tabs.executeScript(tabId, { code: `globalThis.__siteloreTechProbe(${JSON.stringify(spec)}, { yieldEvery: false })`, runAt: 'document_end' });
+  } catch { probeBlocked = true; } // privileged pages (addons.mozilla.org, reader view…) refuse scripts
+  const found = detect(db, {
+    url: [tab.url], headers, cookies: await tabCookies(tab.url), meta: page?.meta || {},
+    scriptSrc: page?.scriptSrc || [], xhr: [], js: page?.js || {}, dom: page?.dom || {},
+    html: page?.html || '', scripts: page?.scripts || '', text: page?.text || '',
+  });
+  let items = found.map(shape);
+  if (await isEnabled(u.origin)) {
+    // captured: keep the result and show the fuller picture (network signals over time)
+    if (page) await run(u.origin, page);
+    const site = await pipeline.getSite(u.origin);
+    const byName = new Map(items.map((t) => [t.name.toLowerCase(), t]));
+    for (const [name, t] of Object.entries(site.tech || {})) {
+      if (byName.has(name.toLowerCase())) continue;
+      items.push(shape({ name, version: t.version, cats: t.cats || [t.kind || 'Other'], confidence: t.confidence ?? 100, website: t.website, description: t.description, evidence: t.evidence }));
+    }
+  }
+  items = items.sort((a, b) => (b.confidence - a.confidence) || a.name.localeCompare(b.name));
+  const result = { items, probeBlocked, headersSeen: !!doc, source: { name: SOURCE.name, license: SOURCE.license, repo: SOURCE.repo } };
+  if (tab.status === 'complete') glanceCache.set(tabId, { url: tab.url, ts: Date.now(), result });
+  return result;
+}

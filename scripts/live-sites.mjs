@@ -118,6 +118,7 @@ async function runContentScript(html, url, sender) {
   if (window.Element && !window.Element.prototype.getBoundingClientRect) window.Element.prototype.getBoundingClientRect = () => ({ width: 100, height: 20, left: 0, top: 0, right: 100, bottom: 20 });
   ctx.window = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(REPO_DIR, 'content/techprobe.js'), 'utf8'), ctx, { filename: 'techprobe.js' });
   vm.runInContext(fs.readFileSync(path.join(REPO_DIR, 'content/content.js'), 'utf8'), ctx, { filename: 'content.js' });
   await sleep(4200); // harvest at 1.2 s, tech probe at 2.7 s, DOM scan at 2.5 s
   for (const h of timers) clearTimeout(h);

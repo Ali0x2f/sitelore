@@ -76,6 +76,7 @@ export const handlers = {
   detectTech: (ctx) => tech.detectNow(ctx),
   techDbStatus: () => tech.status(),
   updateTechDb: () => tech.updateDb(),
+  techGlance: ({ tabId }) => tech.glance({ tabId }),
   getHistory: (ctx) => history.getHistory(ctx),
   historySummary: ({ origin }) => history.latestChange(origin),
   checkpoint: ({ origin }) => history.checkpoint({ origin, manual: true }),
@@ -134,6 +135,7 @@ browser.webRequest.onBeforeSendHeaders.addListener((d) => {
 syncContentScripts().catch((e) => console.error('[sitelore] inject', e));
 pipeline.requestHooks.push(tech.onRequest);
 tech.status().catch(() => {});
+tech.startTabWatch();
 
 startCapture({ onRecord: (rec) => pipeline.ingest(rec).catch((e) => console.error('[sitelore] ingest', e)) });
 console.log('[sitelore] background ready');
