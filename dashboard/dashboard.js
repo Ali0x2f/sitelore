@@ -81,9 +81,7 @@ const views = {
       h('div', { class: 'card wide' }, h('h3', {}, 'Request mix'),
         h('div', { class: 'bar' }, ...cats.map(([c, n]) => h('i', { style: `width:${(n / total) * 100}%;background:${COLORS[c] || '#888'}`, title: `${c}: ${n}` }))),
         h('div', { class: 'legend' }, ...cats.map(([c, n]) => h('span', { style: `--c:${COLORS[c] || '#888'}` }, `${c} ${n}`)))),
-      h('div', { class: 'card' }, h('h3', {}, 'Tech stack'),
-        h('div', { class: 'chips' }, ...Object.entries(s.tech || {}).map(([n, t]) => h('span', { class: 'pill', title: t.evidence }, `${n} · ${t.kind}`))),
-        Object.keys(s.tech || {}).length ? null : h('div', { class: 'muted' }, 'Nothing detected yet')),
+      techCard(s),
       h('div', { class: 'card' }, h('h3', {}, 'Static assets (rolled up)'),
         ...Object.entries(s.assets || {}).map(([c, a]) => h('div', {}, h('b', {}, c), ` ${a.count} files · ${formatBytes(a.bytes)} · ${Object.keys(a.hosts).length} hosts`))),
       h('div', { class: 'card' }, h('h3', {}, 'Security headers'),
@@ -353,6 +351,39 @@ function endpointStats(list) {
     cell('auth seen', count((e) => (e.auth?.length ? e.auth : ['none']))));
 }
 
+/** Technologies grouped by category (webappanalyzer categories, or SiteLore's built-in kinds). */
+function techCard(s) {
+  const groups = {};
+  for (const [name, t] of Object.entries(s.tech || {})) (groups[t.kind || 'other'] ||= []).push([name, t]);
+  const src = s.techSource;
+  const redetect = h('button', { onclick: (e) => runAction(e.currentTarget, 'detectTech') }, 'Re-detect');
+  return h('div', { class: 'card wide' }, h('h3', {}, 'Technologies'),
+    Object.keys(groups).length ? h('div', { class: 'techgrid' }, ...Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0])).map(([kind, list]) =>
+      h('div', { class: 'techgroup' }, h('div', { class: 'techcat' }, kind),
+        ...list.sort((a, b) => a[0].localeCompare(b[0])).map(([name, t]) => h('div', { class: 'tech click', onclick: () => openTech(name, t), title: t.description || t.evidence || '' },
+          h('span', {}, name), t.version ? h('span', { class: 'ver' }, t.version) : null,
+          t.confidence && t.confidence < 100 ? h('span', { class: 'dim' }, ` ${t.confidence}%`) : null)))))
+      : h('div', { class: 'muted' }, 'Nothing detected yet. Reload a page with capture on.'),
+    h('div', { class: 'techsrc muted' },
+      src ? ['Fingerprints: ', h('a', { href: src.repo, target: '_blank', rel: 'noopener' }, src.name), ` (open source, ${src.license})`, src.count ? ` · ${src.count.toLocaleString()} rules` : '', src.fetchedAt ? ` · updated ${timeAgo(src.fetchedAt)}` : '']
+        : 'Built-in rules only so far. The open-source webappanalyzer rules load on the next page view (toggle in settings).',
+      ' ', redetect));
+}
+
+function openTech(name, t) {
+  $('drawerBody').replaceChildren(
+    h('h2', {}, `${name}${t.version ? ' ' + t.version : ''}`),
+    h('div', { class: 'chips' }, ...(t.cats || [t.kind]).map((c) => h('span', { class: 'pill' }, c)), t.oss ? h('span', { class: 'pill ok' }, 'open source') : null,
+      h('span', { class: 'pill' }, t.source === 'webappanalyzer' ? 'webappanalyzer rule' : 'built-in rule')),
+    t.description ? h('p', {}, t.description) : null,
+    h('dl', { class: 'kv' },
+      h('dt', {}, 'Confidence'), h('dd', {}, `${t.confidence ?? 100}%`),
+      h('dt', {}, 'Evidence'), h('dd', { class: 'mono' }, (t.evidence || '—').split(' · ').join('\n')),
+      h('dt', {}, 'Website'), h('dd', {}, t.website ? h('a', { href: t.website, target: '_blank', rel: 'noopener' }, t.website) : '—'),
+      h('dt', {}, 'First / last seen'), h('dd', {}, `${timeAgo(t.first)} / ${timeAgo(t.last || t.first)}`)));
+  $('drawer').hidden = false;
+}
+
 function card(title, ...body) { return h('div', { class: 'card' }, h('h3', {}, title), ...body); }
 
 function rerenderKeepFocus(input) {
@@ -446,7 +477,7 @@ async function runAction(btn, type, extra = {}) {
   try {
     const r = await send(type, { origin: state.origin, ...extra });
     showProgress(1, 1, r?.message || 'Done');
-    const titles = { scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ', checkpoint: 'CHRONICLE UPDATED' };
+    const titles = { scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ', checkpoint: 'CHRONICLE UPDATED', detectTech: 'ARTS IDENTIFIED' };
     if (titles[type]) loreBanner(titles[type], r?.message || '');
     await refresh();
     return r;

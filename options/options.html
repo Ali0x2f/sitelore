@@ -34,6 +34,18 @@
     </section>
 
     <section class="card">
+      <h2>Technology detection</h2>
+      <p class="muted">SiteLore identifies frameworks, CMSs, servers, CDNs, analytics and other technologies with the open-source
+        <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> fingerprint rules
+        (GPL-3.0, the community-maintained fork of the formerly open-source Wappalyzer rules). The rules are not bundled:
+        they are downloaded once from GitHub (about 3.5 MB, no data about you or your sites is sent) and refreshed weekly.
+        They are matched locally against headers, cookies, script URLs, meta tags, JS globals and DOM selectors of captured sites only.</p>
+      <label class="check"><input type="checkbox" id="techDetect"> Detect technologies with webappanalyzer rules</label>
+      <label>Rules location (raw <code>src</code> folder of the repository or a fork) <input id="techDbUrl" spellcheck="false"></label>
+      <p><button id="techUpdate">Update rules now</button> <span id="techStatus" class="muted"></span></p>
+    </section>
+
+    <section class="card">
       <h2>Capture</h2>
       <label class="check"><input type="checkbox" id="captureAll"> Capture on <b>every</b> site (otherwise only sites you switch on in the popup)</label>
       <label class="check"><input type="checkbox" id="storeThirdPartyBodies"> Keep response bodies from third-party hosts</label>
@@ -48,7 +60,7 @@
       <div id="sitesBox"></div>
     </section>
 
-    <div class="savebar"><button class="primary" id="save">[ save ]</button> <span id="saved" class="muted"></span></div>
+    <div class="savebar"><button class="primary" id="save">Save settings</button> <span id="saved" class="muted"></span></div>
   </div>
   <script type="module" src="options.js"></script>
 </body>

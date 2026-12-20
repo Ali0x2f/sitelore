@@ -85,7 +85,7 @@ What the local endpoint map and stats look like (illustrative):
 |---|---|---|
 | 🌐 | **Full request capture** | Method, URL, type, status, size, timing, initiator, redirect chain, auth kind (bearer/cookie/api-key: names only, never values) |
 | 🧩 | **Smart classification** | `api` · `graphql` (per operation name) · `auth` · `feed` · `websocket` · `tracker` · `document` · `script` · static assets |
-| 🏗️ | **Tech-stack fingerprinting** | Next.js, Nuxt, React, Angular, WordPress, Shopify, Cloudflare, Vercel, Firebase, Stripe, Sentry, GA and more |
+| 🏗️ | **Technology detection** | ~7,000 technologies with versions (CMS, frameworks, servers, CDNs, analytics, payments…) from the open-source [webappanalyzer](https://github.com/enthec/webappanalyzer) rules, matched locally against headers, cookies, script URLs, meta tags, JS globals and the DOM. [Details](#-technology-detection-open-source) |
 | 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
 | 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
 | 🍪 | **Cookies & web storage** | Every cookie via the cookies API (HttpOnly, third-party and partitioned included), localStorage, sessionStorage and IndexedDB names; classified (session, auth token, JWT decoded locally, tracking ID, consent, feature flags, app state…), change tracking, security findings. Values stay local, masked in exports and never sent to AI |
@@ -94,10 +94,11 @@ What the local endpoint map and stats look like (illustrative):
 | 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
 | 🛰️ | **Opt-in prober** | Same-origin, rate-limited `GET`s to discovered endpoints and well-known paths (`/swagger.json`, `/openapi.json`, `/feed`, `/.well-known/*`) |
 | 🕵️ | **Hidden-content finder** | Fields never rendered, sensitive keys, unused or internal routes, hidden inputs and links, comments, `data-*` URLs, missing headers |
+| 📜 | **Site history** | Every site is snapshotted when it goes quiet and diffed against the last snapshot: new endpoints, new response fields, 200 → 403/404 regressions, new JS builds deployed, tech, third-party, header, cookie and risk changes, on a timeline |
 | 🛡️ | **Sketchy-behavior detector** | Fingerprinting, session replay, keystroke listeners, PII sent to third parties, local-network probing, miners, autofill traps, clipboard and back-button tricks, obfuscated code, plus a 0–100 score |
 | 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
 | 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
-| 🖥️ | **Terminal-style UI** | Monospace dashboard with gold dark-fantasy accents, an endpoint path tree, stats strips and keyboard-friendly filters |
+| 🖥️ | **Clean dark UI** | A dark dashboard with restrained gold, dark-fantasy accents, an endpoint path tree, stats strips and fast filters |
 | 📤 | **Export** | Full KB as JSON (import it on another machine) or a shareable **Markdown report** |
 
 ## 🪶 Light touch on pages
@@ -142,6 +143,32 @@ flowchart LR
     H --> KB
     KB --> U["📊 Dashboard · 💬 Ask the KB · 📤 Export"]
 ```
+
+## 🏗️ Technology detection (open source)
+
+SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, web servers, CDNs, analytics, tag managers, payment providers, A/B testing tools and more, with versions when they can be read) using the **[webappanalyzer](https://github.com/enthec/webappanalyzer)** fingerprint rules: an open-source (**GPL-3.0**), community-maintained fork of the rules Wappalyzer published before it went closed-source.
+
+- **Not bundled.** SiteLore stays MIT. The rules are downloaded by your browser from the webappanalyzer repository the first time they are needed (about 3.5 MB, nothing about you or your sites is sent) and refreshed weekly. You can point SiteLore at a fork or a self-hosted copy in Settings, or turn detection off.
+- **Matched locally** against what SiteLore already sees on captured sites: document response headers, cookies, script URLs, XHR hosts and page URLs, plus a read-only page probe (meta tags, JS globals, DOM selectors, HTML).
+- **Wappalyzer-compatible engine** (`lib/techdb.js`): versions (`\;version:\1`), confidence, `implies`, `requires`, `requiresCategory` and `excludes`, with bounded quantifiers to avoid ReDoS.
+- A small set of built-in rules still works offline if the rules can't be downloaded.
+
+## 📜 Site history
+
+SiteLore keeps a history for every captured site. When a site goes quiet (45 s without new traffic, at most every 10 minutes) or when you click **Checkpoint now**, it takes a compact snapshot (endpoint templates and response key paths, statuses, tech, third parties, security headers, cookie and storage keys, bundle names, findings, risk score) and compares it with the previous one.
+
+| Change | Example |
+|---|---|
+| New endpoints | `GET /api/v2/admin/stats` (interesting paths are called out) |
+| New response fields | `GET /api/user/{id}` + `password_hash` (sensitive names raise the severity) |
+| Status regressions | `GET /api/feed: 200 → 404` *(removed or renamed?)* · `200 → 403` *(now needs auth)* |
+| New build deployed | `main.3f9a1c.js → main.77aa00.js` (same bundle, new hash) |
+| Stack and third parties | `+ Next.js`, `2 new third-party hosts` |
+| Security headers | `content-security-policy removed` |
+| Cookies and storage | `1 new cookie/storage key: _ga (tracking-id)` |
+| Risk | `Risk score 12 → 41 (sketchy)` |
+
+The first snapshot is a single **baseline** entry. *Changes* (something known is now different) are kept apart from *discoveries* (seen for the first time). History is included in JSON exports and in the Markdown report.
 
 ## 🛡️ Sketchy-behavior detector
 
@@ -240,10 +267,12 @@ npm run build   # package as .zip/.xpi
 - [x] Multi-provider AI with token-saving pipeline
 - [x] JS scanner, robots/sitemap, prober, hidden-content finder, KB chat
 - [x] Sketchy-behavior detector with a sketchiness score
+- [x] Cookies, localStorage, sessionStorage and IndexedDB capture
+- [x] Site history: snapshots diffed into a change log
+- [x] Open-source technology detection (webappanalyzer rules)
 - [ ] GraphQL introspection viewer and query builder
 - [ ] OpenAPI / Postman export of discovered endpoints
 - [ ] WebSocket frame capture
-- [ ] Diff view: what changed on a site since the last visit
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org
 

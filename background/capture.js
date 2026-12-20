@@ -137,6 +137,14 @@ export function startCapture({ onRecord }) {
     if (!rec) return {};
     rec.status = d.statusCode;
     rec.resHeaders = headerMap(d.responseHeaders, NOTABLE_RES_HEADERS);
+    if (rec.type === 'main_frame') {
+      // full document headers (minus Set-Cookie values) for technology fingerprinting
+      rec.docHeaders = {};
+      for (const h of d.responseHeaders || []) {
+        const k = h.name.toLowerCase();
+        if (k !== 'set-cookie') rec.docHeaders[k] = String(h.value || '').slice(0, 300);
+      }
+    }
     const ct = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-type');
     const cl = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-length');
     rec.contentType = ct?.value || '';

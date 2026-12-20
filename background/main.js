@@ -10,6 +10,7 @@ import * as discover from './discover.js';
 import * as sketchy from './sketchy.js';
 import * as storage from './storage.js';
 import * as history from './history.js';
+import * as tech from './tech.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
@@ -70,6 +71,11 @@ export const handlers = {
   analyze: (ctx) => analyzer.analyze(ctx),
   chat: (ctx) => analyzer.chat(ctx),
   async clearLLMCache() { const db = await kb.openDB(); await new Promise((res, rej) => { const r = db.transaction('llmcache', 'readwrite').objectStore('llmcache').clear(); r.onsuccess = res; r.onerror = () => rej(r.error); }); return { ok: true }; },
+  techSpec: (ctx) => tech.getSpec(ctx),
+  pageTech: (ctx) => tech.handlePageTech(ctx),
+  detectTech: (ctx) => tech.detectNow(ctx),
+  techDbStatus: () => tech.status(),
+  updateTechDb: () => tech.updateDb(),
   getHistory: (ctx) => history.getHistory(ctx),
   historySummary: ({ origin }) => history.latestChange(origin),
   checkpoint: ({ origin }) => history.checkpoint({ origin, manual: true }),
@@ -126,6 +132,8 @@ browser.webRequest.onBeforeSendHeaders.addListener((d) => {
 }, { urls: ['http://localhost/*', 'http://127.0.0.1/*'] }, ['blocking', 'requestHeaders']);
 
 syncContentScripts().catch((e) => console.error('[sitelore] inject', e));
+pipeline.requestHooks.push(tech.onRequest);
+tech.status().catch(() => {});
 
 startCapture({ onRecord: (rec) => pipeline.ingest(rec).catch((e) => console.error('[sitelore] ingest', e)) });
 console.log('[sitelore] background ready');

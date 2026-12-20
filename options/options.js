@@ -47,7 +47,9 @@ async function load() {
   $('providers').replaceChildren(...Object.entries(providers).map(([k, v]) => providerRow(k, v, settings.llm.providers[k] || {})));
   $('maxTokensPerRun').value = settings.llm.maxTokensPerRun;
   $('batchTokens').value = settings.llm.batchTokens;
-  for (const k of ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch']) $(k).checked = !!settings[k];
+  for (const k of ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect']) $(k).checked = !!settings[k];
+  $('techDbUrl').value = settings.techDbUrl || '';
+  techStatus();
   $('bodyCapKB').value = Math.round(settings.bodyCapBytes / 1024);
   $('probeDelayMs').value = settings.probeDelayMs;
   $('sitesBox').replaceChildren(
@@ -66,6 +68,8 @@ $('save').onclick = async () => {
     activeProbing: $('activeProbing').checked,
     exportStorageValues: $('exportStorageValues').checked,
     deepWatch: $('deepWatch').checked,
+    techDetect: $('techDetect').checked,
+    techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
     bodyCapBytes: Math.max(16, Number($('bodyCapKB').value) || 2048) * 1024,
     probeDelayMs: Math.max(200, Number($('probeDelayMs').value) || 800),
     llm: {
@@ -78,6 +82,19 @@ $('save').onclick = async () => {
   } });
   $('saved').textContent = '✓ Saved';
   setTimeout(() => { $('saved').textContent = ''; }, 2500);
+};
+async function techStatus() {
+  const s = await send('techDbStatus').catch((e) => ({ error: e.message }));
+  $('techStatus').textContent = s.error ? `✗ ${s.error}` : s.downloading ? 'Downloading rules…'
+    : s.count ? `✓ ${s.count.toLocaleString()} technologies · updated ${new Date(s.fetchedAt).toLocaleString()}` : s.enabled ? 'Rules not downloaded yet' : 'Off';
+  if (s.downloading) setTimeout(techStatus, 1500);
+}
+$('techUpdate').onclick = async (e) => {
+  e.target.disabled = true;
+  $('techStatus').textContent = 'Downloading rules…';
+  try { await send('updateTechDb'); } catch (err) { $('techStatus').textContent = '✗ ' + err.message; e.target.disabled = false; return; }
+  e.target.disabled = false;
+  techStatus();
 };
 $('clearCache').onclick = async () => { await send('clearLLMCache'); $('saved').textContent = '✓ AI cache cleared'; };
 
