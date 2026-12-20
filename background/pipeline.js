@@ -172,8 +172,8 @@ export async function ingest(rec) {
     if (graphqlOp) template += `#${graphqlOp}`;
     ep = await upsertEndpoint({ origin, method: rec.method, template, category, host, thirdParty, source: 'network', exampleUrl: rec.url });
     ep.hits++;
-    if (rec.status) ep.statuses[rec.status] = (ep.statuses[rec.status] || 0) + 1;
-    if (rec.error) ep.statuses[rec.error] = (ep.statuses[rec.error] || 0) + 1;
+    if (rec.status) { ep.statuses[rec.status] = (ep.statuses[rec.status] || 0) + 1; ep.lastStatus = rec.status; }
+    if (rec.error) { ep.statuses[rec.error] = (ep.statuses[rec.error] || 0) + 1; ep.lastStatus = rec.error; }
     const ct = (rec.contentType || '').split(';')[0];
     if (ct && !ep.contentTypes.includes(ct)) ep.contentTypes.push(ct);
     for (const a of rec.auth || []) if (!ep.auth.includes(a)) ep.auth.push(a);

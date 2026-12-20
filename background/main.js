@@ -9,6 +9,7 @@ import * as analyzer from './analyzer.js';
 import * as discover from './discover.js';
 import * as sketchy from './sketchy.js';
 import * as storage from './storage.js';
+import * as history from './history.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
@@ -19,7 +20,8 @@ export const handlers = {
     const site = origin ? await kb.get('sites', origin) : null;
     const endpointCount = origin ? await kb.countByIndex('endpoints', 'origin', origin) : 0;
     const findingCount = origin ? await kb.countByIndex('findings', 'origin', origin) : 0;
-    return { origin, enabled, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount };
+    const hist = origin ? await history.latestChange(origin) : null;
+    return { origin, enabled, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount, history: hist };
   },
   async toggleCapture({ origin, on }) {
     await setEnabled(origin, on);
@@ -68,6 +70,9 @@ export const handlers = {
   analyze: (ctx) => analyzer.analyze(ctx),
   chat: (ctx) => analyzer.chat(ctx),
   async clearLLMCache() { const db = await kb.openDB(); await new Promise((res, rej) => { const r = db.transaction('llmcache', 'readwrite').objectStore('llmcache').clear(); r.onsuccess = res; r.onerror = () => rej(r.error); }); return { ok: true }; },
+  getHistory: (ctx) => history.getHistory(ctx),
+  historySummary: ({ origin }) => history.latestChange(origin),
+  checkpoint: ({ origin }) => history.checkpoint({ origin, manual: true }),
   getChat: ({ origin }) => kb.get('chats', origin),
   clearChat: ({ origin }) => kb.del('chats', origin),
   async testProvider({ name, cfg }) { return testProvider(name, cfg); },
@@ -94,6 +99,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
 // live update broadcasts (throttled per origin)
 const lastPing = new Map();
 pipeline.onUpdate((origin) => {
+  history.noteActivity(origin);
   const now = Date.now();
   if (now - (lastPing.get(origin) || 0) < 1000) return;
   lastPing.set(origin, now);

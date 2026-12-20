@@ -1,4 +1,4 @@
-import { send, h } from '../ui/api.js';
+import { send, h, timeAgo } from '../ui/api.js';
 import { LEVEL_LABEL } from '../lib/sketchy.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +27,9 @@ async function render() {
   $('origin').textContent = origin.replace(/^https?:\/\//, '');
   $('toggle').checked = st.enabled;
   $('state').replaceChildren(st.enabled ? h('span', { class: 'ok cursor' }, '● recording') : h('span', { class: 'muted' }, '○ off: flip the switch, then reload'));
+  const hs = st.history;
+  $('hist').replaceChildren(hs?.last ? h('span', { class: `sev-${hs.last.severity}` }, `changed ${timeAgo(hs.last.ts)}: ${hs.last.title}`)
+    : h('span', { class: 'muted' }, hs?.revisions ? `baseline ${timeAgo(hs.since)}, no changes since` : 'no snapshot yet'));
   const site = st.site || {};
   const hosts = Object.values(site.hosts || {});
   $('stats').replaceChildren(

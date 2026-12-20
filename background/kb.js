@@ -1,6 +1,6 @@
 // IndexedDB knowledge base. Every store is scoped by `origin` (the top-level site).
 const DB_NAME = 'sitelore';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 export const REQUEST_CAP_PER_SITE = 20000;
 export const SAMPLES_PER_ENDPOINT = 3;
 
@@ -16,6 +16,13 @@ export function openDB() {
         // v2: cookies + localStorage + sessionStorage entries
         const st = db.createObjectStore('storage', { keyPath: 'id' });
         st.createIndex('origin', 'origin');
+      }
+      if (ev.oldVersion < 3) {
+        // v3: site history (latest snapshot per site + change log) and a key/value store (tech fingerprint DB)
+        db.createObjectStore('snapshots', { keyPath: 'origin' });
+        const hi = db.createObjectStore('history', { keyPath: 'id', autoIncrement: true });
+        hi.createIndex('origin', 'origin');
+        db.createObjectStore('meta', { keyPath: 'key' });
       }
       if (ev.oldVersion >= 1) return;
       db.createObjectStore('sites', { keyPath: 'origin' });
@@ -98,14 +105,14 @@ export async function recentRequests(origin, limit = 500) {
   });
 }
 
-/** Ring buffer: drop the oldest requests beyond the cap. */
-export async function pruneRequests(origin, cap = REQUEST_CAP_PER_SITE) {
-  const n = await countByIndex('requests', 'origin', origin);
+/** Ring buffer: drop the oldest rows of a site beyond the cap (requests by default). */
+export async function pruneRequests(origin, cap = REQUEST_CAP_PER_SITE, store = 'requests') {
+  const n = await countByIndex(store, 'origin', origin);
   if (n <= cap) return 0;
   let toDelete = n - cap;
   const db = await openDB();
-  const tx = db.transaction('requests', 'readwrite');
-  const req = tx.objectStore('requests').index('origin').openCursor(IDBKeyRange.only(origin), 'next');
+  const tx = db.transaction(store, 'readwrite');
+  const req = tx.objectStore(store).index('origin').openCursor(IDBKeyRange.only(origin), 'next');
   req.onsuccess = () => {
     const cur = req.result;
     if (!cur || toDelete <= 0) return;
@@ -133,8 +140,8 @@ export async function addSample(sample, cap = SAMPLES_PER_ENDPOINT) {
 /** Delete every record belonging to a site. */
 export async function wipeSite(origin) {
   const db = await openDB();
-  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage'];
-  const tx = db.transaction([...stores, 'sites', 'chats'], 'readwrite');
+  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage', 'history'];
+  const tx = db.transaction([...stores, 'sites', 'chats', 'snapshots'], 'readwrite');
   for (const s of stores) {
     const req = tx.objectStore(s).index('origin').openKeyCursor(IDBKeyRange.only(origin));
     req.onsuccess = () => {
@@ -146,6 +153,7 @@ export async function wipeSite(origin) {
   }
   tx.objectStore('sites').delete(origin);
   tx.objectStore('chats').delete(origin);
+  tx.objectStore('snapshots').delete(origin);
   return done(tx);
 }
 
@@ -153,15 +161,16 @@ export async function wipeSite(origin) {
  *  Cookie/storage values are masked unless includeStorageValues is true. */
 export async function exportSite(origin, { includeStorageValues = false, mask = (v) => v } = {}) {
   const storage = (await byIndex('storage', 'origin', origin)).map((e) => (includeStorageValues ? e : { ...e, value: mask(e.value), jwt: e.jwt ? { ...e.jwt, claims: Object.fromEntries(Object.keys(e.jwt.claims || {}).map((k) => [k, '…'])) } : null }));
-  const [site, endpoints, samples, pages, findings, requests] = await Promise.all([
+  const [site, endpoints, samples, pages, findings, requests, history] = await Promise.all([
     get('sites', origin),
     byIndex('endpoints', 'origin', origin),
     byIndex('samples', 'origin', origin),
     byIndex('pages', 'origin', origin),
     byIndex('findings', 'origin', origin),
     recentRequests(origin, 5000),
+    byIndex('history', 'origin', origin),
   ]);
-  return { format: 'sitelore-kb', version: 2, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage };
+  return { format: 'sitelore-kb', version: 3, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage, history };
 }
 
 export async function importSite(data) {
@@ -173,5 +182,6 @@ export async function importSite(data) {
   await putMany('findings', data.findings || []);
   await putMany('requests', (data.requests || []).map(({ id, ...r }) => r));
   await putMany('storage', data.storage || []);
+  await putMany('history', (data.history || []).map(({ id, ...r }) => r));
   return data.site?.origin;
 }

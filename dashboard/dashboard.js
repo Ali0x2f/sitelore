@@ -8,7 +8,7 @@ import { maskValue } from '../lib/storage.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
-const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false };
+const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', hist: null };
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -34,8 +34,8 @@ async function selectSite(origin) {
 
 async function refresh() {
   if (!state.origin) return;
-  const [site, endpoints] = await Promise.all([send('getSite', { origin: state.origin }), send('getEndpoints', { origin: state.origin })]);
-  state.site = site; state.endpoints = endpoints || [];
+  const [site, endpoints, hist] = await Promise.all([send('getSite', { origin: state.origin }), send('getEndpoints', { origin: state.origin }), send('historySummary', { origin: state.origin }).catch(() => null)]);
+  state.site = site; state.endpoints = endpoints || []; state.hist = hist;
   $('siteTitle').textContent = state.origin;
   const tech = Object.keys(site?.tech || {});
   $('siteMeta').textContent = site ? `${site.requestCount} requests · ${state.endpoints.length} endpoints · seen ${timeAgo(site.lastSeen)}${tech.length ? ' · ' + tech.slice(0, 6).join(', ') : ''}` : 'No data yet';
@@ -67,6 +67,9 @@ const views = {
       h('div', { class: 'card click', onclick: () => { state.tab = 'sketchy'; renderView(); } }, h('h3', {}, 'Sketchiness'),
         s.sketchyScore ? [h('div', { class: `big lvl-${s.sketchyScore.level}` }, `${s.sketchyScore.score}/100`), h('div', { class: 'muted' }, `${LEVEL_LABEL[s.sketchyScore.level]} · ${s.sketchyScore.count} signals`)]
           : h('div', { class: 'muted' }, 'Not checked yet')),
+      h('div', { class: 'card click', onclick: () => { state.tab = 'history'; renderView(); } }, h('h3', {}, 'Last change'),
+        state.hist?.last ? [h('div', { class: `big sev-${state.hist.last.severity}` }, timeAgo(state.hist.last.ts)), h('div', { class: 'muted' }, truncate(state.hist.last.title || '', 60))]
+          : h('div', { class: 'muted' }, state.hist?.revisions ? `Baseline ${timeAgo(state.hist.since)} · no changes since` : 'No snapshot yet')),
       card('AI tokens used', h('div', { class: 'big' }, ((s.usage?.tokensIn || 0) + (s.usage?.tokensOut || 0)).toLocaleString()), h('div', { class: 'muted' }, `${s.usage?.calls || 0} calls`)),
       sum ? h('div', { class: 'card wide' }, h('h3', {}, '🧠 AI site summary'), h('div', { class: 'ai' }, sum.overview || ''),
         sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
@@ -252,6 +255,46 @@ const views = {
       findings.length ? null : h('div', { class: 'empty' }, h('b', {}, '🟢 Nothing sketchy detected so far'), 'Keep browsing with capture on; signals accumulate.'));
   },
 
+  async history() {
+    const revs = await send('getHistory', { origin: state.origin });
+    const checkBtn = h('button', { onclick: (e) => runAction(e.currentTarget, 'checkpoint').then(() => renderView()) }, 'Checkpoint now');
+    if (!revs.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No history yet'),
+      h('p', {}, 'SiteLore snapshots this site once it goes quiet (45 s without new traffic, at most every 10 minutes) and compares each snapshot with the previous one. The first snapshot is the baseline; later ones list what changed.'), checkBtn);
+    const all = revs.flatMap((r) => r.baseline ? [] : r.changes);
+    const nChange = all.filter((c) => c.type === 'change').length;
+    const last = revs.find((r) => !r.baseline && r.counts.change);
+    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
+    const byArea = {};
+    for (const c of all) byArea[c.area] = (byArea[c.area] || 0) + 1;
+    const keep = (c) => state.histFilter === 'all' || c.type === state.histFilter || c.area === 'baseline';
+    const AREA = { baseline: 'baseline', endpoints: 'endpoints', schema: 'fields', status: 'status', deploy: 'deploy', scripts: 'bundles', tech: 'tech', 'third-party': 'third party', headers: 'headers', storage: 'storage', findings: 'findings', risk: 'risk' };
+    return h('div', {},
+      h('div', { class: 'strip' },
+        cell('tracking', [['since', new Date(revs[revs.length - 1].ts).toLocaleDateString()], ['snapshots with changes', revs.length], ['last snapshot', timeAgo(revs[0].ts)]]),
+        cell('totals', [['changes', nChange], ['discoveries', all.length - nChange], ['last real change', last ? timeAgo(last.ts) : '—']]),
+        cell('by area', Object.entries(byArea).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a, n]) => [AREA[a] || a, n]))),
+      h('div', { class: 'toolbar' },
+        h('span', { class: 'seg' }, ...[['all', 'All'], ['change', 'Changes'], ['discovery', 'Discoveries']].map(([k, t]) =>
+          h('button', { class: state.histFilter === k ? 'on' : '', onclick: () => { state.histFilter = k; renderView(); } }, t))),
+        checkBtn,
+        h('span', { class: 'muted' }, '"Change" = something already known is now different. "Discovery" = seen for the first time (it may have existed before).')),
+      h('div', { class: 'timeline' }, ...revs.map((r) => {
+        const list = r.changes.filter(keep);
+        if (!list.length) return null;
+        return h('div', { class: `rev sev-line-${r.severity}` },
+          h('div', { class: 'rev-head' },
+            h('b', {}, new Date(r.ts).toLocaleString()), h('span', { class: 'muted' }, ` · ${timeAgo(r.ts)}`),
+            r.baseline ? h('span', { class: 'pill' }, 'baseline') : [
+              r.counts.change ? h('span', { class: 'pill auth' }, `${r.counts.change} change${r.counts.change > 1 ? 's' : ''}`) : null,
+              r.counts.discovery ? h('span', { class: 'pill' }, `${r.counts.discovery} discover${r.counts.discovery > 1 ? 'ies' : 'y'}`) : null]),
+          ...list.map((c) => h('div', { class: 'chg' },
+            h('span', { class: `sev-dot sev-${c.severity}`, title: c.severity }),
+            h('span', { class: 'pill' }, AREA[c.area] || c.area),
+            h('div', {}, h('b', {}, c.title), c.detail ? h('div', { class: 'muted' }, c.detail) : null,
+              c.items?.length > 1 ? h('details', {}, h('summary', { class: 'muted' }, `${c.items.length} items`), h('pre', {}, c.items.join('\n'))) : null))));
+      })));
+  },
+
   async pages() {
     const pages = await send('getPages', { origin: state.origin });
     if (!pages.length) return h('div', { class: 'empty' }, h('b', {}, 'No pages yet'), 'Pages are recorded when you browse with capture on.');
@@ -403,7 +446,7 @@ async function runAction(btn, type, extra = {}) {
   try {
     const r = await send(type, { origin: state.origin, ...extra });
     showProgress(1, 1, r?.message || 'Done');
-    const titles = { scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ' };
+    const titles = { scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ', checkpoint: 'CHRONICLE UPDATED' };
     if (titles[type]) loreBanner(titles[type], r?.message || '');
     await refresh();
     return r;
@@ -477,6 +520,7 @@ browser.runtime.onMessage.addListener((m) => {
     refreshTimer = setTimeout(refresh, 1500);
   }
   if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) loadSites();
+  if (m.type === 'historyUpdated' && m.origin === state.origin && ['overview', 'history'].includes(state.tab) && $('drawer').hidden) refresh();
 });
 
 state.aiOn = (await send('aiStatus')).enabled;

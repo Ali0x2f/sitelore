@@ -104,3 +104,15 @@ pre { background: var(--bg); border: 1px solid var(--border); border-radius: var
 .local-banner b { color: var(--ok); }
 
 tr.gone td { opacity: .45; }
+
+/* history timeline */
+.timeline { display: flex; flex-direction: column; gap: 10px; border-left: 1px solid var(--border2); margin-left: 6px; padding-left: 16px; }
+.rev { position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; }
+.rev::before { content: ""; position: absolute; left: -22px; top: 14px; width: 9px; height: 9px; transform: rotate(45deg); background: var(--bg); border: 1px solid var(--gold3); }
+.rev.sev-line-medium::before, .rev.sev-line-high::before { border-color: var(--warn); background: var(--warn); }
+.rev.sev-line-low::before { border-color: var(--gold); }
+.rev-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.chg { display: grid; grid-template-columns: 10px 92px 1fr; gap: 10px; align-items: start; padding: 6px 0; border-top: 1px solid var(--border); }
+.chg .pill { justify-self: start; }
+.chg pre { max-height: 240px; margin: 6px 0 0; }
+.sev-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: currentColor; }
