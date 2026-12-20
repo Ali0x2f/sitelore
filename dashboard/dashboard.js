@@ -3,6 +3,7 @@ import { groupKey } from '../lib/compact.js';
 import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate } from '../lib/util.js';
 import { markdownReport } from '../lib/report.js';
+import { toOpenAPI, toPostman } from '../lib/openapi.js';
 import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 import { maskValue } from '../lib/storage.js';
 
@@ -518,7 +519,16 @@ $('exportSel').onchange = async (e) => {
   if (!state.origin || !kind) return;
   const data = await send('exportSite', { origin: state.origin });
   if (kind === 'json') download(`sitelore-${slug(state.origin)}.json`, JSON.stringify(data, null, 2), 'application/json');
-  else download(`sitelore-${slug(state.origin)}.md`, markdownReport(data), 'text/markdown');
+  else if (kind === 'md') download(`sitelore-${slug(state.origin)}.md`, markdownReport(data), 'text/markdown');
+  else {
+    const spec = toOpenAPI(data);
+    const ops = spec['x-sitelore'].operations;
+    if (!ops) { showProgress(1, 1, 'No API endpoints recorded yet: browse the site with capture on, then export again.'); return; }
+    if (kind === 'openapi') download(`sitelore-${slug(state.origin)}.openapi.json`, JSON.stringify(spec, null, 2), 'application/json');
+    else download(`sitelore-${slug(state.origin)}.postman_collection.json`, JSON.stringify(toPostman(spec), null, 2), 'application/json');
+    const sk = spec['x-sitelore'].skipped;
+    showProgress(1, 1, `Exported ${ops} operations${sk.thirdParty ? `, left out ${sk.thirdParty} third-party endpoints` : ''}. Paths and schemas are inferred from traffic.`);
+  }
 };
 $('wipeBtn').onclick = async () => {
   if (!state.origin || !confirm(`Delete all Sitelore data for ${state.origin}?`)) return;

@@ -184,10 +184,14 @@ export async function ingest(rec) {
     }
     if (rec.requestBody) {
       const rj = tryParseJSON(rec.requestBody);
-      if (rj !== undefined) ep.reqSchema = merge(ep.reqSchema, infer(rj));
-      else if (/^[\w%.\-[\]]+=/.test(rec.requestBody)) {
+      const reqTypes = ep.reqTypes || (ep.reqTypes = []);
+      if (rj !== undefined) {
+        ep.reqSchema = merge(ep.reqSchema, infer(rj));
+        if (!reqTypes.includes('application/json')) reqTypes.push('application/json');
+      } else if (/^[\w%.\-[\]]+=/.test(rec.requestBody)) {
         const form = Object.fromEntries(new URLSearchParams(rec.requestBody));
         ep.reqSchema = merge(ep.reqSchema, infer(form));
+        if (!reqTypes.includes('application/x-www-form-urlencoded')) reqTypes.push('application/x-www-form-urlencoded');
       }
     }
     const keepBody = rec.body && (!thirdParty || settings.storeThirdPartyBodies);

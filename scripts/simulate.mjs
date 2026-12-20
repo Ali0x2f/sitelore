@@ -2,6 +2,7 @@
 // synthetic webRequest traffic, content-script messages, then every dashboard handler.
 // Run: npm install && npm run e2e   (the technology step downloads the webappanalyzer rules; offline it is skipped)
 import 'fake-indexeddb/auto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -165,6 +166,13 @@ ok('export includes history', exp.history?.length === 2);
 ok('export has no API keys', !JSON.stringify(exp).includes('apiKey'));
 const { markdownReport } = await import(`${REPO}/lib/report.js`);
 const md = markdownReport(exp);
+const { toOpenAPI, toPostman } = await import(`${REPO}/lib/openapi.js`);
+const spec = toOpenAPI(exp);
+if (process.env.SITELORE_DUMP) fs.writeFileSync(path.join(process.env.SITELORE_DUMP, 'e2e-shop.test.json'), JSON.stringify(exp));
+const specOps = Object.values(spec.paths).flatMap((i) => Object.keys(i).filter((k) => k !== 'servers'));
+ok('OpenAPI export has the first-party API operations', spec.openapi === '3.1.0' && specOps.length >= 3 && !JSON.stringify(spec).includes('analytics'), `${specOps.length} operations: ${Object.keys(spec.paths).join(' ')}`);
+ok('OpenAPI export carries no secrets', !/a8f3k2j4h5g6f7d8s9a0|eyJ[\w-]{10,}\./.test(JSON.stringify(spec)));
+ok('Postman collection built from the spec', toPostman(spec).item.flatMap((f) => f.item).length === specOps.length);
 ok('markdown report renders', md.includes('## Endpoints') && md.includes('## Change history') && (!online || md.includes('webappanalyzer')));
 await call('wipeSite', { origin: ORIGIN });
 ok('wipe clears the site', (await call('getEndpoints', { origin: ORIGIN })).length === 0 && (await call('getHistory', { origin: ORIGIN })).length === 0);

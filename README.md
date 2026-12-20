@@ -56,7 +56,7 @@ SiteLore is a recon tool first and an AI tool second. With the default **AI: Non
 | Cookies, localStorage, sessionStorage capture and analysis | ❌ |
 | Hidden-content finder | ❌ |
 | Sketchy-behavior detector and score | ❌ |
-| JSON / Markdown export | ❌ |
+| JSON / Markdown / OpenAPI 3.1 / Postman export | ❌ |
 | Plain-English endpoint explanations and site summary | ✅ optional |
 | "Ask the KB" chat | ✅ optional |
 
@@ -99,7 +99,7 @@ What the local endpoint map and stats look like (illustrative):
 | 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
 | 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
 | 🖥️ | **Clean dark UI** | A dark dashboard with restrained gold, dark-fantasy accents, an endpoint path tree, stats strips and fast filters |
-| 📤 | **Export** | Full KB as JSON (import it on another machine) or a shareable **Markdown report** |
+| 📤 | **Export** | Full KB as JSON (import it on another machine), a shareable **Markdown report**, an **OpenAPI 3.1 spec** or a **Postman collection** of the API SiteLore reconstructed |
 
 ## 🪶 Light touch on pages
 
@@ -136,7 +136,7 @@ npm run lint       # web-ext lint (addons.mozilla.org rules)
 3. **Find hidden.** 🕵 *Find hidden* runs the local heuristics. No AI and no network needed.
 4. **Analyze.** 🧠 *Analyze* shows a token estimate first, then explains new/changed endpoints and writes a site summary with leads.
 5. **Ask.** Use the *Ask the KB* tab to query everything in plain English.
-6. **Export.** Download a JSON KB or a Markdown report.
+6. **Export.** Download a JSON KB, a Markdown report, an OpenAPI 3.1 spec or a Postman collection.
 
 ## ⚙️ How it works
 
@@ -181,6 +181,24 @@ SiteLore keeps a history for every captured site. When a site goes quiet (45 s w
 | Risk | `Risk score 12 → 41 (sketchy)` |
 
 The first snapshot is a single **baseline** entry. *Changes* (something known is now different) are kept apart from *discoveries* (seen for the first time). History is included in JSON exports and in the Markdown report.
+
+## 📐 OpenAPI & Postman export (reverse-engineered API docs)
+
+**Export → OpenAPI 3.1 spec** turns what SiteLore saw into an API description you can open in Swagger UI, Redoc, Insomnia, Bruno or Postman, or feed to code generators and API scanners. **Export → Postman collection** gives the same routes as ready-to-send requests (v2.1, with `{{baseUrl}}`, `{{token}}` and example values).
+
+| From SiteLore | In the spec |
+|---|---|
+| URL templates (`/users/{id}`, `?page&q`) | paths, typed path parameters with real examples, query parameters |
+| Response JSON merged across calls | JSON Schema: types, nullable, formats (uuid, date-time, email, uri), `required` = present every time (seen at least twice) |
+| Request bodies | `requestBody`, JSON or form-encoded |
+| Status codes seen | responses, with a redacted, shortened sample as the example |
+| Authorization / cookies / API-key headers | `securitySchemes` (bearer, basic, session cookie by name, API-key header) |
+| Same route on several hosts (prod, staging, `api.`) | one operation with several `servers` |
+| GraphQL | one operation listing the operation names seen |
+| AI explanations (if enabled) | summary and description |
+| Routes found only in JavaScript | included, marked `x-sitelore.observed: false` (method assumed GET when the code doesn't show it) |
+
+Sensitive fields keep their type but never their values: no examples for passwords, tokens, emails, phone numbers or IPs, and secrets in samples are masked. Third-party endpoints (analytics, ads) are left out. The export is checked against the official OpenAPI 3.1 and Postman v2.1 schemas.
 
 ## 🛡️ Sketchy-behavior detector
 
@@ -282,8 +300,8 @@ npm run build   # package as .zip/.xpi
 - [x] Cookies, localStorage, sessionStorage and IndexedDB capture
 - [x] Site history: snapshots diffed into a change log
 - [x] Open-source technology detection (webappanalyzer rules)
+- [x] OpenAPI 3.1 / Postman export of the reconstructed API
 - [ ] GraphQL introspection viewer and query builder
-- [ ] OpenAPI / Postman export of discovered endpoints
 - [ ] WebSocket frame capture
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org

@@ -65,7 +65,8 @@ async function addDiscovered(origin, url, source, extra = {}) {
     if (!existing.sources.includes(source)) { existing.sources.push(source); pipeline.putCachedEndpoint(existing); }
     return { ep: existing, isNew: false };
   }
-  const { category, thirdParty, host } = classify({ url: u.href, type: 'xmlhttprequest', method: 'GET', topHost: safeUrl(site.origin)?.hostname });
+  // routes built in JS code are usually fetch targets; robots.txt lines are mostly pages
+  const { category, thirdParty, host } = classify({ url: u.href, type: source === 'robots' ? 'other' : 'xmlhttprequest', method: 'GET', topHost: safeUrl(site.origin)?.hostname });
   const ep = await pipeline.upsertEndpoint({ origin, method: 'ANY', template: tpl, category: category === 'other' ? guessCategory(u.pathname + u.search) : category, host, thirdParty, source });
   if (extra.jsRef) { ep.jsRefs = ep.jsRefs || []; if (ep.jsRefs.length < 3) ep.jsRefs.push(extra.jsRef); }
   idx.set(matchKey(tpl), ep);

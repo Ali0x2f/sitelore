@@ -173,6 +173,10 @@ for (const start of SITES) {
     const exp = await call('exportSite', { origin });
     const { markdownReport } = await import(`${REPO}/lib/report.js`);
     r.reportKB = Math.round(markdownReport(exp).length / 1024);
+    const { toOpenAPI } = await import(`${REPO}/lib/openapi.js`);
+    const spec = toOpenAPI(exp);
+    r.openapi = { operations: spec['x-sitelore'].operations, paths: Object.keys(spec.paths).length, skipped: spec['x-sitelore'].skipped };
+    if (process.env.SITELORE_DUMP) fs.writeFileSync(path.join(process.env.SITELORE_DUMP, `${new URL(origin).hostname}.json`), JSON.stringify(exp));
     const bySrc = {}; const byCat = {};
     for (const e of eps) { for (const s of e.sources) bySrc[s] = (bySrc[s] || 0) + 1; byCat[e.category] = (byCat[e.category] || 0) + 1; }
     r.endpoints = eps.length; r.bySource = bySrc; r.byCategory = byCat;
