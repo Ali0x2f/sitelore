@@ -169,10 +169,33 @@ const g2 = await call('techGlance', { tabId: TAB.id });
 ok('popup glance on a captured site includes the stored stack', g2.items.some((t) => t.name === 'Next.js'), g2.items.map((t) => t.name).join(', '));
 }
 
+// ---- WebSocket messages (opt-in capture)
+await call('saveSettings', { patch: { wsCapture: true } });
+await sleep(250);
+ok('WebSocket capture script registered at document_start only when enabled', browser._registered.some((r) => r.js[0].file === 'content/wscapture.js' && r.runAt === 'document_start'));
+const wsJwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
+await call('wsFrames', {
+  page: TAB.url,
+  sockets: [{ s: '1', url: 'wss://shop.test/live?room=7', protocol: '', ts: Date.now() }],
+  frames: [
+    { s: '1', dir: 'out', ts: Date.now(), size: 120, data: JSON.stringify({ type: 'auth', token: wsJwt }) },
+    { s: '1', dir: 'out', ts: Date.now(), size: 40, data: '{"type":"subscribe","channel":"prices"}' },
+    { s: '1', dir: 'in', ts: Date.now(), size: 50, data: '{"type":"price","sku":"A1","price":9.5}' },
+    { s: '1', dir: 'in', ts: Date.now(), size: 50, data: '{"type":"price","sku":"B2","price":12}' },
+    { s: '1', dir: 'in', ts: Date.now(), size: 9, dropped: true },
+  ],
+}, { tab: TAB, frameId: 0 });
+const wsEp = (await call('getEndpoints', { origin: ORIGIN })).find((e) => e.category === 'websocket');
+ok('socket becomes an endpoint with message types', wsEp && wsEp.ws?.messages['in price']?.count === 2 && wsEp.ws.messages['out subscribe'] && wsEp.ws.dropped === 1, wsEp ? Object.keys(wsEp.ws?.messages || {}).join(', ') : 'none');
+const wsList = await call('getWsFrames', { endpointId: wsEp?.id });
+ok('recent frames kept for the frame log', wsList.length === 4 && wsList[0].type === 'price', `${wsList.length} frames`);
+ok('frames from uncaptured sites are ignored', (await call('wsFrames', { sockets: [{ s: '9', url: 'wss://x.other/ws' }], frames: [] }, { tab: { id: 99, url: 'https://x.other/' }, frameId: 0 })).ignored === true);
+
 // ---- export / report / import / wipe
 const exp = await call('exportSite', { origin: ORIGIN });
 ok('export masks storage values', exp.storageValuesMasked && !JSON.stringify(exp.storage).includes('a8f3k2j4h5g6f7d8s9a0'));
 ok('export includes history', exp.history?.length === 2);
+ok('export includes WebSocket frames with tokens masked', exp.wsframes?.length === 4 && !JSON.stringify(exp.wsframes).includes(wsJwt));
 ok('export has no API keys', !JSON.stringify(exp).includes('apiKey'));
 const { markdownReport } = await import(`${REPO}/lib/report.js`);
 const md = markdownReport(exp);
@@ -187,7 +210,7 @@ ok('markdown report renders', md.includes('## Endpoints') && md.includes('## Cha
 await call('wipeSite', { origin: ORIGIN });
 ok('wipe clears the site', (await call('getEndpoints', { origin: ORIGIN })).length === 0 && (await call('getHistory', { origin: ORIGIN })).length === 0);
 await call('importSite', { data: exp });
-ok('import restores endpoints and history', (await call('getEndpoints', { origin: ORIGIN })).length === eps.length && (await call('getHistory', { origin: ORIGIN })).length === 2);
+ok('import restores endpoints and history', (await call('getEndpoints', { origin: ORIGIN })).length === exp.endpoints.length && (await call('getHistory', { origin: ORIGIN })).length === 2);
 
 // ---- capture off: traffic ignored
 await call('toggleCapture', { origin: ORIGIN, on: false });

@@ -6,6 +6,7 @@ export const DEFAULTS = {
   storeThirdPartyBodies: false,
   redactForLLM: true,
   exportStorageValues: false, // exports mask cookie/storage values unless this is on
+  wsCapture: false,           // WebSocket message capture (hooks WebSocket.prototype in captured pages); opt-in
   deepWatch: false,           // runtime API watcher (fingerprinting/clipboard/pop-up hooks); opt-in, can trip anti-bot checks
   techDetect: true,           // technology fingerprints from the open-source webappanalyzer rules (downloaded, not bundled)
   techDbUrl: 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',

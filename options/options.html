@@ -50,6 +50,7 @@
       <label class="check"><input type="checkbox" id="captureAll"> Capture on <b>every</b> site (otherwise only sites you switch on in the popup)</label>
       <label class="check"><input type="checkbox" id="storeThirdPartyBodies"> Keep response bodies from third-party hosts</label>
       <label class="check"><input type="checkbox" id="redactForLLM"> Redact secrets (tokens, keys, emails in sensitive fields) before sending to an AI</label>
+      <label class="check"><input type="checkbox" id="wsCapture"> WebSocket message capture: record messages on captured sites' sockets (chat, live prices, notifications) <span class="muted">(off by default; hooks WebSocket in the page, read-only. Reload open tabs after turning it on)</span></label>
       <label class="check"><input type="checkbox" id="deepWatch"> Deep runtime watch: hook canvas/WebGL/audio/clipboard/pop-up APIs to catch fingerprinting <span class="muted">(off by default; anti-bot systems can notice the hooks, so a few sites may challenge or break)</span></label>
       <label class="check"><input type="checkbox" id="exportStorageValues"> Include raw cookie / storage values in exports (masked by default)</label>
       <label class="check"><input type="checkbox" id="activeProbing"> Enable the 🛰 Probe button (same-origin GET requests to endpoints found in JS)</label>

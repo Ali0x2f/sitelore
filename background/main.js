@@ -11,6 +11,8 @@ import * as sketchy from './sketchy.js';
 import * as storage from './storage.js';
 import * as history from './history.js';
 import * as tech from './tech.js';
+import * as websocket from './websocket.js';
+import { redactString } from '../lib/redact.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
@@ -43,7 +45,7 @@ export const handlers = {
   getSamples: ({ endpointId }) => kb.byIndex('samples', 'endpointId', endpointId),
   getFindings: ({ origin }) => kb.byIndex('findings', 'origin', origin),
   getPages: ({ origin }) => kb.byIndex('pages', 'origin', origin),
-  exportSite: async ({ origin }) => kb.exportSite(origin, { ...(await storage.exportOptions()), mask: maskValue }),
+  exportSite: async ({ origin }) => kb.exportSite(origin, { ...(await storage.exportOptions()), mask: maskValue, redact: redactString }),
   storageSnapshot: (ctx) => storage.ingestSnapshot(ctx),
   getStorage: (ctx) => storage.getStorage(ctx),
   refreshStorage: (ctx) => storage.refreshStorage(ctx),
@@ -77,6 +79,8 @@ export const handlers = {
   techDbStatus: () => tech.status(),
   updateTechDb: () => tech.updateDb(),
   techGlance: ({ tabId }) => tech.glance({ tabId }),
+  wsFrames: (ctx) => websocket.handleFrames(ctx),
+  getWsFrames: (ctx) => websocket.getFrames(ctx),
   getHistory: (ctx) => history.getHistory(ctx),
   historySummary: ({ origin }) => history.latestChange(origin),
   checkpoint: ({ origin }) => history.checkpoint({ origin, manual: true }),

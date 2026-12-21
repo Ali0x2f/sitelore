@@ -9,7 +9,7 @@ import { maskValue } from '../lib/storage.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
-const state = { origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', hist: null };
+const state = { wsSel: null, wsDir: 'all', wsType: '', wsFilter: '', origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', hist: null };
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -294,6 +294,57 @@ const views = {
       })));
   },
 
+  async sockets() {
+    const socks = state.endpoints.filter((e) => e.category === 'websocket').sort((a, b) => ((b.ws?.in || 0) + (b.ws?.out || 0)) - ((a.ws?.in || 0) + (a.ws?.out || 0)) || b.hits - a.hits);
+    const settings = await send('getSettings');
+    const enableBtn = h('button', { class: 'primary', onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      await send('saveSettings', { patch: { wsCapture: true } });
+      showProgress(1, 1, 'WebSocket capture is on. Reload the site’s tabs (popup: Capture & reload) so it starts before the page opens its sockets.');
+      renderView();
+    } }, 'Turn on WebSocket capture');
+    const explain = h('p', { class: 'muted' }, 'Firefox lets extensions see only the WebSocket handshake, not the messages. WebSocket capture hooks WebSocket.prototype in captured pages (send, onmessage, addEventListener) and adds a read-only listener to each socket. It never changes or delays messages. It is off by default because it runs inside the page. Sockets opened inside web workers can’t be seen.');
+    if (!socks.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No sockets yet'), explain, settings.wsCapture ? h('p', {}, 'Capture is on. Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
+    const sel = socks.find((e) => e.id === state.wsSel) || socks[0];
+    state.wsSel = sel.id;
+    const w = sel.ws;
+    const list = h('div', { class: 'ws-list' }, ...socks.map((e) => h('button', { class: `ws-item${e.id === sel.id ? ' on' : ''}`, onclick: () => { state.wsSel = e.id; state.wsType = ''; renderView(); } },
+      h('div', { class: 'mono' }, truncate(e.template, 70)),
+      h('small', { class: 'muted' }, e.ws ? `${e.ws.in}⬇ ${e.ws.out}⬆ · ${Object.keys(e.ws.messages).length} message types · ${(e.ws.protos || []).join(', ')}` : `${e.hits} handshake${e.hits === 1 ? '' : 's'} · no messages captured`))));
+    if (!w) {
+      return h('div', { class: 'ws-wrap' }, list, h('div', {}, h('h3', {}, sel.template), explain, settings.wsCapture ? h('p', {}, 'Capture is on: reload the page to record this socket’s messages.') : enableBtn));
+    }
+    const msgs = Object.values(w.messages).sort((a, b) => b.count - a.count);
+    const frames = await send('getWsFrames', { endpointId: sel.id, limit: 400 });
+    const q = state.wsFilter.toLowerCase();
+    const shown = frames.filter((f) => (state.wsDir === 'all' || f.dir === state.wsDir) && (!state.wsType || f.type === state.wsType) && (!q || (f.data || '').toLowerCase().includes(q) || (f.type || '').toLowerCase().includes(q)));
+    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
+    return h('div', { class: 'ws-wrap' }, list, h('div', {},
+      h('div', { class: 'strip' },
+        cell('traffic', [['received', `${w.in} (${formatBytes(w.bytesIn)})`], ['sent', `${w.out} (${formatBytes(w.bytesOut)})`], ...(w.dropped ? [['counted only (busy)', w.dropped]] : [])]),
+        cell('socket', [['protocol', (w.protos || []).join(', ') || '—'], ['opened', sel.wsInfo?.opened ?? '—'], ['subprotocol', (sel.wsInfo?.protocols || []).join(', ') || '—']]),
+        cell('activity', [['first frame', timeAgo(w.firstFrame)], ['last frame', timeAgo(w.lastFrame)], ['closes', Object.entries(sel.wsInfo?.closes || {}).map(([c, n]) => `${c}×${n}`).join(' ') || '—']])),
+      h('h3', {}, `Message types (${msgs.length})`),
+      h('table', { class: 'ws-types' }, h('tr', {}, ...['', 'Type', 'Count', 'Shape'].map((t) => h('th', {}, t))),
+        ...msgs.map((m) => h('tr', { class: `clickable${state.wsType === m.type ? ' on' : ''}`, onclick: () => { state.wsType = state.wsType === m.type ? '' : m.type; renderView(); }, title: 'Filter the frame log by this type' },
+          h('td', { class: m.dir === 'in' ? 'ws-in' : 'ws-out' }, m.dir === 'in' ? '⬇' : '⬆'),
+          h('td', { class: 'mono' }, m.type),
+          h('td', {}, m.count),
+          h('td', { class: 'mono muted' }, m.schema ? truncate(sketch(m.schema, { maxDepth: 3, maxKeys: 14 }), 160) : '')))),
+      h('h3', {}, 'Frames'),
+      h('div', { class: 'toolbar' },
+        h('span', { class: 'seg' }, ...[['all', 'All'], ['in', '⬇ Received'], ['out', '⬆ Sent']].map(([k, t]) => h('button', { class: state.wsDir === k ? 'on' : '', onclick: () => { state.wsDir = k; renderView(); } }, t))),
+        h('input', { type: 'search', placeholder: 'Search frame content', value: state.wsFilter, oninput: (e) => { state.wsFilter = e.target.value; rerenderKeepFocus(e.target); } }),
+        state.wsType ? h('button', { onclick: () => { state.wsType = ''; renderView(); } }, `Type: ${truncate(state.wsType, 30)} ✕`) : null,
+        h('span', { class: 'muted' }, `${shown.length} of the last ${frames.length}`)),
+      h('div', { class: 'ws-frames' }, ...shown.slice(0, 300).map((f) => h('div', { class: 'ws-frame', onclick: () => openFrame(f, sel) },
+        h('span', { class: f.dir === 'in' ? 'ws-in' : 'ws-out' }, f.dir === 'in' ? '⬇' : '⬆'),
+        h('span', { class: 'muted' }, new Date(f.ts).toLocaleTimeString()),
+        h('span', { class: 'mono ws-type' }, truncate(f.type || '', 40)),
+        h('span', { class: 'mono ws-data' }, f.data == null ? `(${f.binary || 'binary'}, ${formatBytes(f.size)})` : truncate(f.data, 220)),
+        h('span', { class: 'muted' }, formatBytes(f.size)))))));
+  },
+
   async pages() {
     const pages = await send('getPages', { origin: state.origin });
     if (!pages.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No pages yet'), h('p', {}, 'Pages are recorded when you browse with capture on.'));
@@ -438,6 +489,21 @@ async function openEndpoint(e) {
       h('div', { class: 'muted mono' }, s.url),
       h('pre', {}, pretty(s.body || '')))),
   );
+  $('drawer').hidden = false;
+}
+
+function openFrame(f, sock) {
+  const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
+  // socket.io frames carry a numeric prefix before the JSON
+  const body = f.data == null ? `(${f.binary || 'binary'} frame, ${formatBytes(f.size)}: content not decoded)` : pretty(f.data.replace(/^\d+(\/[^,[{]*,)?\d*(?=[[{])/, ''));
+  $('drawerBody').replaceChildren(
+    h('h2', {}, `${f.dir === 'in' ? '⬇ Received' : '⬆ Sent'}: ${f.type}`),
+    h('dl', { class: 'kv' },
+      h('dt', {}, 'Socket'), h('dd', { class: 'mono' }, sock.template),
+      h('dt', {}, 'Protocol'), h('dd', {}, f.proto || '—'),
+      h('dt', {}, 'Time'), h('dd', {}, new Date(f.ts).toLocaleString()),
+      h('dt', {}, 'Size'), h('dd', {}, `${formatBytes(f.size)}${f.data && f.size > f.data.length ? ' (shown truncated)' : ''}`)),
+    h('pre', {}, body));
   $('drawer').hidden = false;
 }
 

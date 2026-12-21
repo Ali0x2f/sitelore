@@ -89,6 +89,7 @@ What the local endpoint map and stats look like (illustrative):
 | 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
 | 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
 | 🍪 | **Cookies & web storage** | Every cookie via the cookies API (HttpOnly, third-party and partitioned included), localStorage, sessionStorage and IndexedDB names; classified (session, auth token, JWT decoded locally, tracking ID, consent, feature flags, app state…), change tracking, security findings. Values stay local, masked in exports and never sent to AI |
+| 🔌 | **WebSocket messages** | Opt-in capture of socket messages, folded into message types with JSON shapes (socket.io, GraphQL subscriptions, JSON-RPC, SignalR, STOMP, Phoenix, plain JSON) plus a searchable frame log |
 | 📦 | **Inline data harvesting** | `__NEXT_DATA__`, `__NUXT__`, Apollo/Redux state, `ld+json`, `application/json` script tags |
 | 🔎 | **JS bundle scanner** | Endpoint strings and template literals, masked secrets (AWS, Google, Stripe, GitHub, Slack, JWT…), source maps |
 | 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
@@ -182,6 +183,16 @@ SiteLore keeps a history for every captured site. When a site goes quiet (45 s w
 | Risk | `Risk score 12 → 41 (sketchy)` |
 
 The first snapshot is a single **baseline** entry. *Changes* (something known is now different) are kept apart from *discoveries* (seen for the first time). History is included in JSON exports and in the Markdown report.
+
+## 🔌 WebSocket message capture
+
+Firefox only shows extensions the WebSocket *handshake*, never the messages. Turn on **WebSocket capture** (Settings, or the button in the dashboard's **Sockets** tab) and SiteLore records the messages on captured sites' sockets: chat, live prices, notifications, multiplayer state, GraphQL subscriptions.
+
+- **Message types, not a wall of frames.** Each frame is classified by protocol and type, and thousands of frames fold into a short table with a merged JSON shape per type: `⬇ trade ×4,210 {price:num,size:num,side?:str}`, `⬆ subscribe ×3`.
+- **Protocols understood:** plain JSON (`type`/`event`/`action`/`op`… fields), socket.io / engine.io, GraphQL over WebSocket (graphql-ws and subscriptions-transport-ws, with operation names), JSON-RPC, SignalR, STOMP and Phoenix channels. Binary frames are decoded when they are UTF-8, otherwise counted by size.
+- **Frame log** with sent/received filter, type filter and search; click a frame to pretty-print it. The last 5,000 frames per site are kept; busy sockets keep content for 25 frames a second per socket and count the rest.
+- **Read-only.** It hooks `WebSocket.prototype` (`send`, `onmessage`, `addEventListener`) and adds its own listener. Messages are never changed, delayed or blocked; `EventTarget` and the constructor are left alone. It is off by default because it runs inside the page. Sockets opened inside web workers can't be seen.
+- Message types feed the AI endpoint summaries and the Markdown report; exported frames have tokens masked.
 
 ## 📐 OpenAPI & Postman export (reverse-engineered API docs)
 
@@ -302,8 +313,8 @@ npm run build   # package as .zip/.xpi
 - [x] Site history: snapshots diffed into a change log
 - [x] Open-source technology detection (webappanalyzer rules)
 - [x] OpenAPI 3.1 / Postman export of the reconstructed API
+- [x] WebSocket message capture with message types and shapes
 - [ ] GraphQL introspection viewer and query builder
-- [ ] WebSocket frame capture
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org
 

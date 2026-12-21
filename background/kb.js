@@ -1,6 +1,7 @@
 // IndexedDB knowledge base. Every store is scoped by `origin` (the top-level site).
 const DB_NAME = 'sitelore';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
+export const WS_FRAME_CAP_PER_SITE = 5000;
 export const REQUEST_CAP_PER_SITE = 20000;
 export const SAMPLES_PER_ENDPOINT = 3;
 
@@ -23,6 +24,12 @@ export function openDB() {
         const hi = db.createObjectStore('history', { keyPath: 'id', autoIncrement: true });
         hi.createIndex('origin', 'origin');
         db.createObjectStore('meta', { keyPath: 'key' });
+      }
+      if (ev.oldVersion < 4) {
+        // v4: recent WebSocket frames (message types and shapes live on the socket's endpoint)
+        const w = db.createObjectStore('wsframes', { keyPath: 'id', autoIncrement: true });
+        w.createIndex('origin', 'origin');
+        w.createIndex('endpointId', 'endpointId');
       }
       if (ev.oldVersion >= 1) return;
       db.createObjectStore('sites', { keyPath: 'origin' });
@@ -140,8 +147,8 @@ export async function addSample(sample, cap = SAMPLES_PER_ENDPOINT) {
 /** Delete every record belonging to a site. */
 export async function wipeSite(origin) {
   const db = await openDB();
-  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage', 'history'];
-  const tx = db.transaction([...stores, 'sites', 'chats', 'snapshots'], 'readwrite');
+  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage', 'history', 'wsframes'];
+  const tx = db.transaction([...stores, 'sites', 'chats', 'snapshots', 'meta'], 'readwrite');
   for (const s of stores) {
     const req = tx.objectStore(s).index('origin').openKeyCursor(IDBKeyRange.only(origin));
     req.onsuccess = () => {
@@ -154,14 +161,15 @@ export async function wipeSite(origin) {
   tx.objectStore('sites').delete(origin);
   tx.objectStore('chats').delete(origin);
   tx.objectStore('snapshots').delete(origin);
+  tx.objectStore('meta').delete(`graphql:${origin}`);
   return done(tx);
 }
 
 /** Full export of a site. API keys are never included (they live in storage.local).
  *  Cookie/storage values are masked unless includeStorageValues is true. */
-export async function exportSite(origin, { includeStorageValues = false, mask = (v) => v } = {}) {
+export async function exportSite(origin, { includeStorageValues = false, mask = (v) => v, redact = (v) => v } = {}) {
   const storage = (await byIndex('storage', 'origin', origin)).map((e) => (includeStorageValues ? e : { ...e, value: mask(e.value), jwt: e.jwt ? { ...e.jwt, claims: Object.fromEntries(Object.keys(e.jwt.claims || {}).map((k) => [k, '…'])) } : null }));
-  const [site, endpoints, samples, pages, findings, requests, history] = await Promise.all([
+  const [site, endpoints, samples, pages, findings, requests, history, wsframes, graphql] = await Promise.all([
     get('sites', origin),
     byIndex('endpoints', 'origin', origin),
     byIndex('samples', 'origin', origin),
@@ -169,8 +177,12 @@ export async function exportSite(origin, { includeStorageValues = false, mask = 
     byIndex('findings', 'origin', origin),
     recentRequests(origin, 5000),
     byIndex('history', 'origin', origin),
+    byIndex('wsframes', 'origin', origin),
+    get('meta', `graphql:${origin}`),
   ]);
-  return { format: 'sitelore-kb', version: 3, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage, history };
+  // WebSocket frames often carry auth messages: token-looking strings are masked in exports
+  const frames = wsframes.slice(-1000).map((f) => ({ ...f, data: f.data == null ? f.data : redact(f.data) }));
+  return { format: 'sitelore-kb', version: 4, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage, history, wsframes: frames, graphql: graphql || null };
 }
 
 export async function importSite(data) {
@@ -183,5 +195,7 @@ export async function importSite(data) {
   await putMany('requests', (data.requests || []).map(({ id, ...r }) => r));
   await putMany('storage', data.storage || []);
   await putMany('history', (data.history || []).map(({ id, ...r }) => r));
+  await putMany('wsframes', (data.wsframes || []).map(({ id, ...r }) => r));
+  if (data.graphql?.key) await put('meta', data.graphql);
   return data.site?.origin;
 }

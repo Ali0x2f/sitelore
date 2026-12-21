@@ -27,6 +27,9 @@ async function doSync() {
   const matches = patterns(s);
   if (!matches.length) return;
   regs.push(await browser.contentScripts.register({ matches, js: [{ file: 'content/techprobe.js' }, { file: 'content/content.js' }], runAt: 'document_idle' }));
+  if (s.wsCapture) {
+    regs.push(await browser.contentScripts.register({ matches, js: [{ file: 'content/wscapture.js' }], runAt: 'document_start', allFrames: true }));
+  }
   if (s.deepWatch) {
     regs.push(await browser.contentScripts.register({ matches, js: [{ file: 'content/watch.js' }], runAt: 'document_start', allFrames: true }));
   }
@@ -47,7 +50,7 @@ browser.storage.onChanged.addListener((c, area) => {
   if (area !== 'local' || !c.settings) return;
   const a = c.settings.oldValue || {};
   const b = c.settings.newValue || {};
-  if (JSON.stringify([a.enabledSites, a.captureAll, a.deepWatch]) === JSON.stringify([b.enabledSites, b.captureAll, b.deepWatch])) return;
+  if (JSON.stringify([a.enabledSites, a.captureAll, a.deepWatch, a.wsCapture]) === JSON.stringify([b.enabledSites, b.captureAll, b.deepWatch, b.wsCapture])) return;
   clearTimeout(pending);
   pending = setTimeout(() => syncContentScripts().catch((e) => console.error('[sitelore] inject', e)), 100);
 });
