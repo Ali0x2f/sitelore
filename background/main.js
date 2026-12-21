@@ -12,6 +12,7 @@ import * as storage from './storage.js';
 import * as history from './history.js';
 import * as tech from './tech.js';
 import * as websocket from './websocket.js';
+import * as graphql from './graphql.js';
 import { redactString } from '../lib/redact.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
@@ -81,6 +82,10 @@ export const handlers = {
   techGlance: ({ tabId }) => tech.glance({ tabId }),
   wsFrames: (ctx) => websocket.handleFrames(ctx),
   getWsFrames: (ctx) => websocket.getFrames(ctx),
+  getGraphql: (ctx) => graphql.getGraphql(ctx),
+  gqlIntrospect: (ctx) => graphql.introspect(ctx),
+  gqlRun: (ctx) => graphql.runQuery(ctx),
+  gqlForget: (ctx) => graphql.forgetSchema(ctx),
   getHistory: (ctx) => history.getHistory(ctx),
   historySummary: ({ origin }) => history.latestChange(origin),
   checkpoint: ({ origin }) => history.checkpoint({ origin, manual: true }),

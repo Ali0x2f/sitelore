@@ -191,10 +191,49 @@ const wsList = await call('getWsFrames', { endpointId: wsEp?.id });
 ok('recent frames kept for the frame log', wsList.length === 4 && wsList[0].type === 'price', `${wsList.length} frames`);
 ok('frames from uncaptured sites are ignored', (await call('wsFrames', { sockets: [{ s: '9', url: 'wss://x.other/ws' }], frames: [] }, { tab: { id: 99, url: 'https://x.other/' }, frameId: 0 })).ignored === true);
 
+// ---- GraphQL viewer: operations from traffic, introspection on request, guarded query runner
+const gql0 = await call('getGraphql', { origin: ORIGIN });
+ok('GraphQL operations read from traffic', gql0.operations.some((o) => o.name === 'GetCart' && o.rootFields[0] === 'cart') && gql0.schema?.source === 'observed', gql0.operations.map((o) => o.name).join(', '));
+ok('schema rebuilt from traffic when not introspected', gql0.schema?.types.some((t) => t.name === 'Query' && t.fields.some((f) => f.name === 'cart')) && gql0.endpoints[0]?.url === ORIGIN + '/graphql');
+const realFetch2 = globalThis.fetch;
+const gqlCalls = [];
+const intro = { data: { __schema: { queryType: { name: 'Query' }, mutationType: { name: 'Mutation' }, subscriptionType: null, types: [
+  { kind: 'OBJECT', name: 'Query', fields: [
+    { name: 'cart', args: [], type: { kind: 'OBJECT', name: 'Cart' } },
+    { name: 'adminOrders', args: [{ name: 'first', type: { kind: 'SCALAR', name: 'Int' } }], type: { kind: 'LIST', ofType: { kind: 'OBJECT', name: 'Cart' } } }] },
+  { kind: 'OBJECT', name: 'Mutation', fields: [{ name: 'deleteCart', args: [{ name: 'id', type: { kind: 'NON_NULL', ofType: { kind: 'SCALAR', name: 'ID' } } }], type: { kind: 'SCALAR', name: 'Boolean' } }] },
+  { kind: 'OBJECT', name: 'Cart', fields: [{ name: 'id', args: [], type: { kind: 'SCALAR', name: 'ID' } }, { name: 'items', args: [], type: { kind: 'LIST', ofType: { kind: 'OBJECT', name: 'Item' } } }, { name: 'secretNote', args: [], type: { kind: 'SCALAR', name: 'String' } }] },
+  { kind: 'OBJECT', name: 'Item', fields: [{ name: 'id', args: [], type: { kind: 'SCALAR', name: 'Int' } }, { name: 'qty', args: [], type: { kind: 'SCALAR', name: 'Int' } }] },
+] } } };
+globalThis.fetch = async (url, opts = {}) => {
+  if (String(url).startsWith(ORIGIN + '/graphql')) {
+    gqlCalls.push({ url: String(url), opts });
+    const body = JSON.parse(opts.body || '{}');
+    const json = /__schema/.test(body.query) ? intro : { data: { cart: { id: 'c1' } } };
+    return new Response(JSON.stringify(json), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  return realFetch2(url, opts);
+};
+const ir = await call('gqlIntrospect', { origin: ORIGIN, url: ORIGIN + '/graphql', headers: 'x-api-key: k1' });
+const gql1 = await call('getGraphql', { origin: ORIGIN });
+ok('introspection loads the full schema with cookies and extra headers', ir.ok && gql1.schema.source === 'introspection' && gqlCalls[0].opts.credentials === 'include' && gqlCalls[0].opts.headers['x-api-key'] === 'k1', ir.message);
+ok('fields the UI never used are told apart', gql1.used.includes('Query.cart') && gql1.used.includes('Item.qty') && !gql1.used.includes('Query.adminOrders') && !gql1.used.includes('Cart.secretNote'), gql1.used.join(', '));
+ok('open introspection becomes a finding', (await call('getFindings', { origin: ORIGIN })).some((f) => f.type === 'graphql-introspection' && /adminOrders|secretNote/.test(f.detail)));
+let refused = '';
+try { await call('gqlRun', { origin: ORIGIN, url: ORIGIN + '/graphql', query: 'mutation { deleteCart(id: "1") }' }); } catch (e) { refused = e.message; }
+ok('mutations are never sent', /only runs queries/.test(refused) && gqlCalls.length === 1);
+let cross = '';
+try { await call('gqlIntrospect', { origin: ORIGIN, url: 'https://evil.example/graphql' }); } catch (e) { cross = e.message; }
+ok('other sites cannot be queried', /own GraphQL endpoints/.test(cross));
+const run = await call('gqlRun', { origin: ORIGIN, url: ORIGIN + '/graphql', query: 'query { cart { id } }', variables: '{}' });
+ok('queries run and return the response', run.status === 200 && run.body.includes('"c1"'));
+globalThis.fetch = realFetch2;
+
 // ---- export / report / import / wipe
 const exp = await call('exportSite', { origin: ORIGIN });
 ok('export masks storage values', exp.storageValuesMasked && !JSON.stringify(exp.storage).includes('a8f3k2j4h5g6f7d8s9a0'));
 ok('export includes history', exp.history?.length === 2);
+ok('export includes the fetched GraphQL schema', exp.graphql?.schema?.source === 'introspection');
 ok('export includes WebSocket frames with tokens masked', exp.wsframes?.length === 4 && !JSON.stringify(exp.wsframes).includes(wsJwt));
 ok('export has no API keys', !JSON.stringify(exp).includes('apiKey'));
 const { markdownReport } = await import(`${REPO}/lib/report.js`);

@@ -90,6 +90,7 @@ What the local endpoint map and stats look like (illustrative):
 | 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
 | 🍪 | **Cookies & web storage** | Every cookie via the cookies API (HttpOnly, third-party and partitioned included), localStorage, sessionStorage and IndexedDB names; classified (session, auth token, JWT decoded locally, tracking ID, consent, feature flags, app state…), change tracking, security findings. Values stay local, masked in exports and never sent to AI |
 | 🔌 | **WebSocket messages** | Opt-in capture of socket messages, folded into message types with JSON shapes (socket.io, GraphQL subscriptions, JSON-RPC, SignalR, STOMP, Phoenix, plain JSON) plus a searchable frame log |
+| 🧬 | **GraphQL schema viewer** | Operations the site sends, a schema rebuilt from traffic or fetched by introspection, used vs. never-used fields, SDL download and a query builder |
 | 📦 | **Inline data harvesting** | `__NEXT_DATA__`, `__NUXT__`, Apollo/Redux state, `ld+json`, `application/json` script tags |
 | 🔎 | **JS bundle scanner** | Endpoint strings and template literals, masked secrets (AWS, Google, Stripe, GitHub, Slack, JWT…), source maps |
 | 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
@@ -183,6 +184,17 @@ SiteLore keeps a history for every captured site. When a site goes quiet (45 s w
 | Risk | `Risk score 12 → 41 (sketchy)` |
 
 The first snapshot is a single **baseline** entry. *Changes* (something known is now different) are kept apart from *discoveries* (seen for the first time). History is included in JSON exports and in the Markdown report.
+
+## 🧬 GraphQL schema viewer
+
+The **GraphQL** tab shows the API behind sites that use GraphQL: what the site's UI sends, and, when the server allows it, everything else it could send.
+
+- **From traffic, no extra requests:** every operation the site sent (name, type, root fields, variables, persisted-query hashes), parsed with a built-in GraphQL parser that handles fragments, aliases, batches and truncated bodies.
+- **Schema rebuilt from traffic** when introspection is off: the queries plus the JSON shapes of the answers give the part of the schema the site uses, with real type names from `__typename` (guessed names are marked).
+- **Full schema on request:** *Fetch full schema* sends one introspection query to the site's own endpoint (with your cookies, after you confirm). An open schema is recorded as a finding.
+- **Used vs. never used:** every root field and type field is marked as used by the site or not. *Never used by the site* lists the operations the UI didn't call while you browsed (admin tools, old features, other users' features), with names like `admin`, `role`, `token`, `delete` or `export` flagged.
+- **Browse and search** queries, mutations, subscriptions and types with clickable type links, arguments, defaults, enums and deprecations; **download the schema as SDL**.
+- **Query builder:** *Build query* writes a ready-to-run operation with variables and fields filled in; copy it, copy it as `curl`, or run it. Only **queries** can be run from SiteLore; mutations are copy-only. Requests only go to the site's own domain; optional extra headers (for APIs that need a token) are kept in the tab and never stored.
 
 ## 🔌 WebSocket message capture
 
@@ -314,7 +326,7 @@ npm run build   # package as .zip/.xpi
 - [x] Open-source technology detection (webappanalyzer rules)
 - [x] OpenAPI 3.1 / Postman export of the reconstructed API
 - [x] WebSocket message capture with message types and shapes
-- [ ] GraphQL introspection viewer and query builder
+- [x] GraphQL schema viewer: operations from traffic, introspection, used/unused fields, SDL, query builder
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org
 

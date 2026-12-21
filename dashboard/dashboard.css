@@ -151,3 +151,18 @@ tr.gone td { opacity: .45; }
 .ws-frame .ws-data { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-frame .ws-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .ws-wrap { grid-template-columns: 1fr; } .ws-list { position: static; } }
+
+/* GraphQL tab */
+.gql-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+.gql-left { display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 230px); overflow: auto; position: sticky; top: 8px; padding-right: 4px; }
+.gql-left h4 { margin: 0 0 4px; font-size: 10.5px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; font-weight: 600; }
+.gql-item { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; color: var(--text); font-family: var(--mono); font-size: 12px; }
+.gql-item:hover { background: var(--panel2); } .gql-item.on { background: rgba(201,165,92,.12); color: var(--gold2); }
+.gql-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
+.gql-dot.used { background: var(--ok); } .gql-dot.unused { background: transparent; border: 1px solid var(--dim); }
+.gql-flag { color: var(--warn); font-size: 10px; margin-left: 2px; }
+.gql-kind { color: var(--dim); font-size: 10px; width: 34px; flex: none; }
+.gql-headers { margin: -4px 0 12px; } .gql-headers textarea { width: 100%; margin-top: 6px; font-family: var(--mono); font-size: 12px; }
+.gql-builder { margin-top: 10px; } .gql-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; margin-bottom: 8px; }
+.gql-cols textarea { width: 100%; font-size: 12px; }
+@media (max-width: 900px) { .gql-wrap, .gql-cols { grid-template-columns: 1fr; } .gql-left { position: static; max-height: none; } }

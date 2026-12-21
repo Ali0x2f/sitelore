@@ -6,10 +6,11 @@ import { markdownReport } from '../lib/report.js';
 import { toOpenAPI, toPostman } from '../lib/openapi.js';
 import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 import { maskValue } from '../lib/storage.js';
+import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
-const state = { wsSel: null, wsDir: 'all', wsType: '', wsFilter: '', origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', hist: null };
+const state = { gql: { sel: null, filter: '', unused: false, url: '', headers: '', builder: null, result: null }, wsSel: null, wsDir: 'all', wsType: '', wsFilter: '', origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', hist: null };
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -294,6 +295,123 @@ const views = {
       })));
   },
 
+  async graphql() {
+    const g = await send('getGraphql', { origin: state.origin });
+    const G = state.gql;
+    if (!g.endpoints.length && !g.schema) {
+      return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No GraphQL seen yet'),
+        h('p', {}, 'When the site talks to a GraphQL API, its operations show up here: names, variables and the fields each one reads. SiteLore rebuilds the part of the schema the site uses from that traffic, and can ask the server for its full schema (introspection) when you click.'));
+    }
+    const firstParty = g.endpoints.filter((e) => e.firstParty);
+    if (!G.url || !g.endpoints.some((e) => e.url === G.url)) G.url = (firstParty[0] || g.endpoints[0])?.url || g.introspection?.url || '';
+    const schema = g.schema;
+    const by = new Map((schema?.types || []).map((t) => [t.name, t]));
+    const used = new Set(g.used);
+    const observed = schema?.source === 'observed';
+    const isUsed = (type, f) => observed || used.has(`${type}.${f}`);
+    const roots = [['Queries', schema?.queryType], ['Mutations', schema?.mutationType], ['Subscriptions', schema?.subscriptionType]].filter(([, n]) => n && by.get(n));
+    const rootNames = new Set(roots.map(([, n]) => n));
+    const select = (sel) => { G.sel = sel; G.builder = null; G.result = null; renderView(); };
+    const typeLink = (t) => { const b = baseType(t); return by.has(b) && !['SCALAR'].includes(by.get(b).kind) ? h('a', { href: '#', class: 'mono', onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: b }); } }, t) : h('span', { class: 'mono muted' }, t); };
+    const flag = (name) => (INTERESTING_FIELD.test(name) ? h('span', { class: 'gql-flag', title: 'Name suggests sensitive or privileged data' }, '◆') : null);
+
+    // --- toolbar strip
+    const fetchBtn = h('button', { class: g.introspection?.ok ? '' : 'primary', disabled: !G.url, onclick: async (e) => {
+      if (!confirm(`Send one introspection query to ${G.url}?\nIt asks the server for its full schema, with your cookies for that site. Only do this on sites you own or are allowed to test.`)) return;
+      const btn = e.currentTarget; btn.disabled = true;
+      try { const r = await send('gqlIntrospect', { origin: state.origin, url: G.url, headers: G.headers }); showProgress(1, 1, r.message); if (r.ok) loreBanner('SCHEMA REVEALED', r.message); }
+      catch (err) { showProgress(1, 1, '⚠ ' + err.message); }
+      btn.disabled = false; renderView();
+    } }, g.introspection?.ok ? 'Fetch schema again' : 'Fetch full schema (introspection)');
+    const stats = g.stats || { types: 0, queries: 0, mutations: 0, subscriptions: 0 };
+    const usedRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).filter((f) => isUsed(r, f.name)).length, 0);
+    const totalRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).length, 0);
+    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
+    const strip = h('div', { class: 'strip' },
+      cell('schema', [['source', !schema ? 'none yet' : observed ? 'rebuilt from traffic' : `introspection, ${timeAgo(g.introspection.fetchedAt)}`], ['types', stats.types], ['queries / mutations', `${stats.queries} / ${stats.mutations}`]]),
+      cell('the site uses', [['operations seen', g.operations.length], ['persisted (hash only)', g.operations.filter((o) => o.persisted).length], ...(observed ? [] : [['root fields used', `${usedRoot} of ${totalRoot}`]])]),
+      cell('endpoint', [['url', truncate(G.url.replace(/^https?:\/\//, ''), 38)], ['operations', g.endpoints.find((e) => e.url === G.url)?.operations ?? '—'], ['introspection', g.introspection ? (g.introspection.ok ? 'open' : 'refused') : 'not tried']]));
+    const toolbar = h('div', { class: 'toolbar' },
+      g.endpoints.length > 1 ? h('select', { onchange: (e) => { G.url = e.target.value; renderView(); } }, ...g.endpoints.map((e) => h('option', { value: e.url, selected: e.url === G.url }, `${e.url}${e.firstParty ? '' : ' (third-party)'}`))) : null,
+      fetchBtn,
+      schema ? h('button', { onclick: () => download(`${slug(state.origin)}.graphql`, `# ${observed ? 'Partial schema rebuilt by SiteLore from observed traffic (not authoritative)' : `Introspected by SiteLore from ${g.introspection.url}`}\n\n${toSDL(schema)}`, 'text/plain') }, 'Download SDL') : null,
+      g.introspection?.ok ? h('button', { onclick: async () => { await send('gqlForget', { origin: state.origin }); renderView(); } }, 'Forget fetched schema') : null,
+      h('input', { type: 'search', placeholder: 'Search fields and types', value: G.filter, oninput: (e) => { G.filter = e.target.value; rerenderKeepFocus(e.target); } }),
+      !observed && schema ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: G.unused, onchange: (e) => { G.unused = e.target.checked; renderView(); } }), ' unused only') : null);
+    const notes = [];
+    if (observed) notes.push(h('p', { class: 'muted' }, g.introspection?.lastError ? `Introspection was refused (${g.introspection.lastError}). ` : '', 'This schema is rebuilt from the queries the site sent and the shapes of the answers, so it only covers what the site uses. Type names come from __typename when the client asks for it; otherwise they are guessed and marked with “?”.'));
+    const headersBox = h('details', { class: 'gql-headers' }, h('summary', { class: 'muted' }, G.headers.trim() ? 'Extra request headers (set)' : 'Extra request headers (for APIs that need a token)'),
+      h('textarea', { rows: 3, placeholder: 'Authorization: Bearer …\nx-api-key: …', oninput: (e) => { G.headers = e.target.value; } }, G.headers),
+      h('div', { class: 'muted' }, 'Used for introspection and Run only. Kept in this tab, never stored or exported.'));
+
+    // --- left: root fields and types
+    const q = G.filter.toLowerCase();
+    const matches = (s) => !q || s.toLowerCase().includes(q);
+    const fieldItem = (rootName, f) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'field' && G.sel.type === rootName && G.sel.name === f.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: rootName, name: f.name }); } },
+      h('span', { class: `gql-dot ${isUsed(rootName, f.name) ? 'used' : 'unused'}`, title: isUsed(rootName, f.name) ? 'Used by the site' : 'Never used by the site' }), f.name, flag(f.name), f.deprecated ? h('span', { class: 'muted' }, ' (deprecated)') : null);
+    const left = h('div', { class: 'gql-left' },
+      ...roots.map(([label, rootName]) => {
+        const fields = (by.get(rootName).fields || []).filter((f) => matches(f.name) && (!G.unused || !isUsed(rootName, f.name))).sort((a, b) => a.name.localeCompare(b.name));
+        return fields.length ? h('div', {}, h('h4', {}, `${label} (${fields.length})`), ...fields.map((f) => fieldItem(rootName, f))) : null;
+      }),
+      (() => {
+        const types = (schema?.types || []).filter((t) => !rootNames.has(t.name) && t.kind !== 'SCALAR' && matches(t.name)).sort((a, b) => a.name.localeCompare(b.name));
+        return types.length ? h('div', {}, h('h4', {}, `Types (${types.length})`), ...types.slice(0, 400).map((t) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'type' && G.sel.name === t.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: t.name }); } },
+          h('span', { class: 'gql-kind' }, t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase().slice(0, 5)), t.name, t.inferred ? h('span', { class: 'muted' }, ' ?') : null, flag(t.name)))) : null;
+      })());
+
+    // --- right: detail / overview
+    let right;
+    const argsTable = (args) => (args?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Argument'), h('th', {}, 'Type'), h('th', {}, 'Default')), ...args.map((a) => h('tr', {}, h('td', { class: 'mono' }, a.name), h('td', {}, typeLink(a.type)), h('td', { class: 'mono muted' }, a.defaultValue ?? '')))) : null);
+    if (G.sel?.kind === 'field' && by.get(G.sel.type)?.fields?.some((f) => f.name === G.sel.name)) {
+      const f = by.get(G.sel.type).fields.find((x) => x.name === G.sel.name);
+      const opType = G.sel.type === schema.mutationType ? 'mutation' : G.sel.type === schema.subscriptionType ? 'subscription' : 'query';
+      const usedBy = g.operations.filter((o) => o.rootFields.includes(f.name) && o.type === opType);
+      right = h('div', {},
+        h('h3', { class: 'mono' }, `${f.name}${f.args?.length ? `(${f.args.map((a) => `${a.name}: ${a.type}`).join(', ')})` : ''}: `, typeLink(f.type)),
+        h('div', { class: 'chips' }, h('span', { class: 'pill' }, opType), h('span', { class: `pill ${isUsed(G.sel.type, f.name) ? 'feed' : 'tracker'}` }, isUsed(G.sel.type, f.name) ? 'used by the site' : 'never used by the site'), f.deprecated ? h('span', { class: 'pill' }, `deprecated${f.deprecated === true ? '' : ': ' + f.deprecated}`) : null),
+        f.description ? h('p', {}, f.description) : null,
+        argsTable(f.args),
+        usedBy.length ? h('p', { class: 'muted' }, 'Sent by: ', usedBy.map((o) => o.name).join(', ')) : null,
+        h('div', { class: 'toolbar' }, h('button', { class: 'primary', onclick: () => { try { G.builder = buildQuery(schema, G.sel.type, f.name, { depth: 2 }); G.builder.variables = JSON.stringify(G.builder.variables, null, 2); G.result = null; renderView(); } catch (err) { showProgress(1, 1, '⚠ ' + err.message); } } }, 'Build query')),
+        G.builder ? gqlBuilder(G, opType) : null);
+    } else if (G.sel?.kind === 'type' && by.get(G.sel.name)) {
+      const t = by.get(G.sel.name);
+      right = h('div', {},
+        h('h3', { class: 'mono' }, `${t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase()} ${t.name}`, t.interfaces?.length ? h('span', { class: 'muted' }, ` implements ${t.interfaces.join(' & ')}`) : null),
+        t.inferred ? h('p', { class: 'muted' }, 'Name guessed from the field name (the client did not ask for __typename).') : null,
+        t.description ? h('p', {}, t.description) : null,
+        t.fields?.length ? h('table', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Field'), h('th', {}, 'Type'), h('th', {}, 'Notes')),
+          ...t.fields.filter((f) => matches(f.name) || matches(t.name)).map((f) => h('tr', {},
+            h('td', {}, h('span', { class: `gql-dot ${isUsed(t.name, f.name) ? 'used' : 'unused'}`, title: isUsed(t.name, f.name) ? 'Used by the site' : 'Never used by the site' })),
+            h('td', { class: 'mono' }, f.name, f.args?.length ? h('span', { class: 'muted' }, `(${f.args.map((a) => `${a.name}: ${a.type}`).join(', ')})`) : null, flag(f.name)),
+            h('td', {}, typeLink(f.type)),
+            h('td', { class: 'muted' }, [f.deprecated ? `deprecated${f.deprecated === true ? '' : ': ' + f.deprecated}` : '', f.description || ''].filter(Boolean).join(' · '))))) : null,
+        t.inputFields?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Input field'), h('th', {}, 'Type'), h('th', {}, 'Default')), ...t.inputFields.map((f) => h('tr', {}, h('td', { class: 'mono' }, f.name), h('td', {}, typeLink(f.type)), h('td', { class: 'mono muted' }, f.defaultValue ?? '')))) : null,
+        t.enumValues?.length ? h('div', { class: 'chips' }, ...t.enumValues.map((v) => h('span', { class: 'pill mono', title: v.description || '' }, v.name + (v.deprecated ? ' (deprecated)' : '')))) : null,
+        t.possibleTypes?.length ? h('p', {}, 'One of: ', ...t.possibleTypes.flatMap((n, i) => [i ? ', ' : '', typeLink(n)])) : null);
+    } else {
+      const unused = observed ? [] : roots.flatMap(([, r]) => (by.get(r).fields || []).filter((f) => !isUsed(r, f.name)).map((f) => ({ r, f })));
+      const juicy = unused.filter(({ f }) => INTERESTING_FIELD.test(f.name));
+      right = h('div', {},
+        h('h3', {}, `Operations the site sends (${g.operations.length})`),
+        g.operations.length ? h('table', {}, h('tr', {}, ...['Type', 'Name', 'Root fields', 'Variables', 'Hits'].map((x) => h('th', {}, x))),
+          ...g.operations.map((o) => h('tr', {},
+            h('td', {}, h('span', { class: 'pill' }, o.type)),
+            h('td', { class: 'mono' }, o.name, o.persisted ? h('span', { class: 'muted', title: `sha256 ${o.hash}` }, ' (persisted)') : null),
+            h('td', { class: 'mono' }, ...o.rootFields.flatMap((f, i) => [i ? ', ' : '', schema && by.get(roots.find(([, r]) => r === (o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType))?.[1])?.fields?.some((x) => x.name === f)
+              ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType, name: f }); } }, f) : f])),
+            h('td', { class: 'mono muted' }, Object.entries(o.variables || {}).map(([k, v]) => `$${k}: ${v}`).join(', ')),
+            h('td', {}, o.hits)))) : h('p', { class: 'muted' }, 'No operations recorded yet. Browse the site with capture on.'),
+        !observed && schema ? h('div', {},
+          h('h3', {}, `Never used by the site (${unused.length} of ${totalRoot} root fields)`),
+          h('p', { class: 'muted' }, 'These operations exist on the server but the site’s UI never called them while you browsed: admin tools, old features, or things only some users see.'),
+          juicy.length ? h('p', {}, h('b', {}, 'Names worth a look: '), ...juicy.slice(0, 30).flatMap(({ r, f }, i) => [i ? ', ' : '', h('a', { href: '#', class: 'mono', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: r, name: f.name }); } }, f.name)])) : null,
+          h('div', { class: 'chips' }, ...unused.slice(0, 200).map(({ r, f }) => h('a', { href: '#', class: 'pill mono', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: r, name: f.name }); } }, `${r === schema.mutationType ? 'mutation ' : r === schema.subscriptionType ? 'subscription ' : ''}${f.name}`)))) : null);
+    }
+    return h('div', {}, strip, toolbar, headersBox, ...notes, schema ? h('div', { class: 'gql-wrap' }, left, h('div', { class: 'gql-right' }, right)) : right);
+  },
+
   async sockets() {
     const socks = state.endpoints.filter((e) => e.category === 'websocket').sort((a, b) => ((b.ws?.in || 0) + (b.ws?.out || 0)) - ((a.ws?.in || 0) + (a.ws?.out || 0)) || b.hits - a.hits);
     const settings = await send('getSettings');
@@ -490,6 +608,26 @@ async function openEndpoint(e) {
       h('pre', {}, pretty(s.body || '')))),
   );
   $('drawer').hidden = false;
+}
+
+function gqlBuilder(G, opType) {
+  const run = h('button', { class: 'primary', disabled: opType !== 'query', title: opType === 'query' ? '' : 'Only queries can be run from SiteLore. Copy mutations into your own tool.', onclick: async (e) => {
+    if (!confirm(`Send this query to ${G.url} with your cookies for that site?`)) return;
+    const btn = e.currentTarget; btn.disabled = true;
+    try { G.result = await send('gqlRun', { origin: state.origin, url: G.url, query: G.builder.query, variables: G.builder.variables, headers: G.headers }); }
+    catch (err) { G.result = { status: '—', ms: 0, body: '⚠ ' + err.message }; }
+    renderView();
+  } }, 'Run query');
+  return h('div', { class: 'gql-builder' },
+    h('div', { class: 'gql-cols' },
+      h('div', {}, h('div', { class: 'muted' }, 'Operation'), h('textarea', { class: 'mono', rows: 14, spellcheck: 'false', oninput: (e) => { G.builder.query = e.target.value; } }, G.builder.query)),
+      h('div', {}, h('div', { class: 'muted' }, 'Variables (JSON)'), h('textarea', { class: 'mono', rows: 14, spellcheck: 'false', oninput: (e) => { G.builder.variables = e.target.value; } }, G.builder.variables))),
+    h('div', { class: 'toolbar' },
+      h('button', { onclick: () => navigator.clipboard.writeText(G.builder.query).then(() => showProgress(1, 1, 'Operation copied')) }, 'Copy operation'),
+      h('button', { onclick: () => navigator.clipboard.writeText(`curl ${JSON.stringify(G.url)} -H 'content-type: application/json' --data ${JSON.stringify(JSON.stringify({ query: G.builder.query, variables: (() => { try { return JSON.parse(G.builder.variables || '{}'); } catch { return {}; } })() }))}`).then(() => showProgress(1, 1, 'curl command copied (no cookies)')) }, 'Copy as curl'),
+      run,
+      opType !== 'query' ? h('span', { class: 'muted' }, `${opType}s are never sent from SiteLore`) : null),
+    G.result ? h('div', {}, h('div', { class: 'muted' }, `HTTP ${G.result.status} · ${G.result.ms} ms`), h('pre', {}, G.result.body)) : null);
 }
 
 function openFrame(f, sock) {
