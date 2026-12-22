@@ -23,8 +23,26 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 
 [Install](#-install-in-30-seconds) · [No AI needed](#-no-ai-no-problem) · [Features](#-features) · [How it works](#-how-it-works) · [Token savings](#-built-to-save-tokens) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
 
-<!-- Record a demo: browse a site with capture on → open the dashboard → Analyze → Find hidden. Save as docs/demo.gif -->
-<!-- <img src="docs/demo.gif" alt="SiteLore demo" width="860"> -->
+<img src="docs/screenshots/overview.png" alt="SiteLore dashboard: overview of a site's requests, endpoints, technologies and risk" width="860">
+
+<table>
+<tr>
+<td><img src="docs/screenshots/popup.png" alt="SiteLore popup: technologies at a glance and capture controls" width="260"></td>
+<td><img src="docs/screenshots/graphql.png" alt="GraphQL schema viewer with operations the site never calls" width="560"></td>
+</tr>
+</table>
+
+<sub>Screenshots use a fictional shop (<code>shop.example</code>). Regenerate them with <code>CHROME=/path/to/chrome npm run screenshots</code>.</sub>
+
+<details>
+<summary><b>More screenshots</b>: endpoints, WebSocket messages, change history, storage, risk</summary>
+
+<img src="docs/screenshots/endpoints.png" alt="Endpoints table" width="860">
+<img src="docs/screenshots/sockets.png" alt="WebSocket message types and frame log" width="860">
+<img src="docs/screenshots/history.png" alt="Change history timeline" width="860">
+<img src="docs/screenshots/storage.png" alt="Cookies, localStorage and sessionStorage" width="860">
+<img src="docs/screenshots/risk.png" alt="Sketchy behavior report" width="860">
+</details>
 
 </div>
 

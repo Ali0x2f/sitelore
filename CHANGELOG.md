@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.1.0 — first public release (development preview)
+
+SiteLore maps every request, API endpoint and JSON payload a website uses into a local knowledge base in your browser. It works without AI; AI is an optional layer that explains endpoints.
+
+### Capture and mapping
+- Every request on the sites you choose: method, status, timing, size, redirects, auth kinds, notable headers, first/third party.
+- Endpoint map: URL templates (`/users/{id}?page`), hits, statuses, content types, request and response JSON shapes merged across calls, GraphQL operations.
+- Inline page data: `__NEXT_DATA__`, JSON-LD, state blobs, feeds, forms, comments.
+- Cookies (HttpOnly, partitioned and third-party included), localStorage, sessionStorage and IndexedDB names, classified (session, auth token, JWT, tracking ID, consent, flags…) with change tracking. Values stay local and are masked in exports.
+- WebSocket messages (opt-in): protocol and message types with JSON shapes, plus a frame log.
+
+### Discovery
+- JS bundle scan, robots.txt and sitemap; opt-in same-origin prober.
+- Hidden-content finder: unused endpoints, unseen fields, feeds, source maps, secrets-like strings, non-production hosts.
+- Sketchy-behavior detector with a risk score (fingerprinting, clipboard, pop-ups, autofill traps, invisible frames, overlays…).
+- GraphQL schema viewer: operations from traffic, a schema rebuilt from traffic or fetched by introspection on request, used vs. never-used fields, SDL download and a query builder (queries only).
+
+### Insight
+- Technology detection with the open-source webappanalyzer rules (downloaded, not bundled), with versions; a quick glance in the popup on any site.
+- Site history: snapshots diffed into a change log (endpoints, fields, statuses, deploys, scripts, tech, headers, storage, risk).
+- Optional AI (Ollama, DeepSeek, Gemini, OpenAI-compatible, Claude) with token-saving compaction, batching, caching and a cost estimate before each run; "Ask the KB" chat.
+
+### Export
+- Knowledge base JSON (re-importable), Markdown report, OpenAPI 3.1 spec and Postman v2.1 collection.
+
+### Known limits
+- Firefox only (Manifest V2 `filterResponseData` is needed to read response bodies). Firefox 140+, Firefox for Android 142+.
+- Sockets opened inside web workers are not captured.
+- Development preview: expect rough edges; please report issues on GitHub.

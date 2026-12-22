@@ -1,0 +1,38 @@
+name: Release
+
+# Push a tag like v0.1.0 (matching manifest.json "version") to check, build and attach the package
+# to the GitHub release for that tag. The package is unsigned: signed builds come from addons.mozilla.org.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Tag matches manifest version
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match manifest version $v"; exit 1; }
+      - run: npm test
+      - run: npm run e2e
+      - run: npm run lint
+      - run: npm run build
+      - name: Attach package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=$(ls web-ext-artifacts/*.zip)
+          cp "$f" "${f%.zip}-unsigned.xpi"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "SiteLore $GITHUB_REF_NAME" --notes-file CHANGELOG.md
+          gh release upload "$GITHUB_REF_NAME" "${f%.zip}-unsigned.xpi" --clobber
