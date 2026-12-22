@@ -5,7 +5,7 @@
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { getSettings, isEnabled } from './settings.js';
-import { compile, detect, probeSpec, SOURCE } from '../lib/techdb.js';
+import { compile, detect, probeSpec, SOURCE, techCategory } from '../lib/techdb.js';
 import { safeUrl, truncate } from '../lib/util.js';
 
 const STALE_MS = 7 * 24 * 3600 * 1000;
@@ -217,7 +217,7 @@ export async function glance({ tabId }) {
     const byName = new Map(items.map((t) => [t.name.toLowerCase(), t]));
     for (const [name, t] of Object.entries(site.tech || {})) {
       if (byName.has(name.toLowerCase())) continue;
-      items.push(shape({ name, version: t.version, cats: t.cats || [t.kind || 'Other'], confidence: t.confidence ?? 100, website: t.website, description: t.description, evidence: t.evidence }));
+      items.push(shape({ name, version: t.version, cats: [techCategory(t)], confidence: t.confidence ?? 100, website: t.website, description: t.description, evidence: t.evidence }));
     }
   }
   items = items.sort((a, b) => (b.confidence - a.confidence) || a.name.localeCompare(b.name));

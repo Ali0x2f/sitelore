@@ -7,7 +7,7 @@ header { display: flex; justify-content: space-between; align-items: center; }
 .term { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 3px; }
 .row { display: grid; grid-template-columns: 64px 1fr; gap: 8px; font-size: 12.5px; }
 .row .k { color: var(--muted); }
-.row .v { word-break: break-all; }
+.row .v { overflow-wrap: anywhere; }
 #origin { font-family: var(--mono); font-size: 12px; }
 .stats { margin: 12px 0 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .stat { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; }

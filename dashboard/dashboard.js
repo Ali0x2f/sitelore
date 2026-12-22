@@ -7,6 +7,7 @@ import { toOpenAPI, toPostman } from '../lib/openapi.js';
 import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 import { maskValue } from '../lib/storage.js';
 import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.js';
+import { techCategory } from '../lib/techdb.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
@@ -524,7 +525,7 @@ function endpointStats(list) {
 /** Technologies grouped by category (webappanalyzer categories, or SiteLore's built-in kinds). */
 function techCard(s) {
   const groups = {};
-  for (const [name, t] of Object.entries(s.tech || {})) (groups[t.kind || 'other'] ||= []).push([name, t]);
+  for (const [name, t] of Object.entries(s.tech || {})) (groups[techCategory(t)] ||= []).push([name, t]);
   const src = s.techSource;
   const redetect = h('button', { onclick: (e) => runAction(e.currentTarget, 'detectTech') }, 'Re-detect');
   return h('div', { class: 'card wide' }, h('h3', {}, 'Technologies'),
