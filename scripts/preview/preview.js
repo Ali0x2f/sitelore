@@ -159,15 +159,13 @@ await sleep(300);
 visit(2); // a later visit: new fields, a new deploy, auth now required, a removed endpoint
 await sleep(1800);
 await call('checkpoint', { origin: ORIGIN, manual: true });
-await call('findHidden', { origin: ORIGIN }).catch((e) => console.warn(e.message));
-await call('detectSketchy', { origin: ORIGIN }).catch((e) => console.warn(e.message));
-await call('detectTech', { origin: ORIGIN }).catch((e) => console.warn(e.message));
+await call('fullCheck', { origin: ORIGIN }).catch((e) => console.warn(e.message));
 await call('gqlIntrospect', { origin: ORIGIN, url: ORIGIN + '/graphql' }).catch((e) => console.warn(e.message));
 await sleep(1800);
 
 // ------------------------------------------------------------------ render the real page
 const view = params.get('view') || 'dashboard';
-const page = view === 'popup' ? 'popup' : 'dashboard';
+const page = ['popup', 'options'].includes(view) ? view : 'dashboard';
 const html = await (await fetch(`/${page}/${page}.html`)).text();
 const doc = new DOMParser().parseFromString(html, 'text/html');
 const base = document.createElement('base');
@@ -181,6 +179,8 @@ if (page === 'dashboard') location.hash = '#' + encodeURIComponent(ORIGIN);
 await import(`/${page}/${page}.js`);
 await sleep(1500);
 if (page === 'dashboard') {
+  const open = params.get('open'); // comma-separated data-k values to expand in the Simple view
+  if (open) { for (const k of open.split(',')) { const d = document.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; } }
   const tab = params.get('tab');
   if (tab) document.querySelector(`#tabs button[data-tab="${tab}"]`)?.click();
   await sleep(1200);

@@ -39,7 +39,8 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 const SHOTS = [
-  ['popup', 'view=popup', 380, 900],
+  ['popup', 'view=popup', 380, 640],
+  ['simple', 'view=dashboard&open=topic:sharing', 1440, 960],
   ['overview', 'view=dashboard&tab=overview', 1440, 960],
   ['endpoints', 'view=dashboard&tab=endpoints', 1440, 960],
   ['graphql', 'view=dashboard&tab=graphql', 1440, 960],
@@ -47,6 +48,11 @@ const SHOTS = [
   ['history', 'view=dashboard&tab=history', 1440, 960],
   ['storage', 'view=dashboard&tab=storage', 1440, 960],
   ['risk', 'view=dashboard&tab=sketchy', 1440, 960],
+  ['findings', 'view=dashboard&tab=findings', 1440, 960],
+  ['settings', 'view=options', 1000, 1400],
+  // layout checks, not used in the README: written only when named
+  ['narrow', 'view=dashboard&open=topic:storage', 600, 1000, true],
+  ['drawer', 'view=dashboard&tab=endpoints&click=details.group tr.click', 1440, 960, true],
 ];
 // Chromium over the DevTools protocol: wait until the page sets document.title = 'READY', then capture.
 if (typeof WebSocket !== 'function') { console.error('Needs a global WebSocket: Node 22+, or Node 20 with --experimental-websocket'); process.exit(1); }
@@ -81,5 +87,5 @@ async function shoot(name, query, w, h) {
   } catch (e) { console.log(`FAIL ${name}: ${e.message}`); } finally { proc.kill(); }
 }
 const only = process.argv.slice(2);
-for (const [name, query, w, h] of SHOTS) if (!only.length || only.includes(name)) await shoot(name, query, w, h);
+for (const [name, query, w, h, extra] of SHOTS) if (only.length ? only.includes(name) : !extra) await shoot(name, query, w, h);
 server.close();

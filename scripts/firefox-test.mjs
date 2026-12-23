@@ -160,7 +160,7 @@ try {
 
   // dashboard tabs render; screenshots
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const tab of ['overview', 'endpoints', 'graphql', 'sockets', 'storage']) {
+  for (const tab of ['overview', 'endpoints', 'requests', 'graphql', 'sockets', 'pages', 'findings', 'sketchy', 'storage', 'history', 'ask']) {
     mark = logs.length;
     await extNav(`${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`);
     await sleep(1200);
@@ -172,6 +172,74 @@ try {
     const shot = await bidi('browsingContext.captureScreenshot', { context: extTab });
     fs.writeFileSync(path.join(SHOTS, `${tab}.png`), Buffer.from(shot.data, 'base64'));
   }
+
+  // ---------------------------------------------------------- simple view, routing, state
+  const dash = (js) => evaluate(extTab, js);
+  const route = `${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`;
+  const shoot = async (name) => { const s = await bidi('browsingContext.captureScreenshot', { context: extTab }); fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(s.data, 'base64')); };
+  const blank = () => extNav(`${EXT}/popup/popup.css`); // leave the page, so a new hash loads it again
+  mark = logs.length;
+  const check = await call('fullCheck', { origin: LOCAL });
+  ok('full check runs every local check', /Full check done/.test(check?.message) && !check.failed?.length, check?.message || JSON.stringify(check));
+  await blank(); await extNav(route); await sleep(1500);
+  const simple = await dash(`({ simple: document.body.classList.contains('mode-simple'), title: document.querySelector('.verdict h2')?.innerText || '', topics: document.querySelectorAll('.topic').length, tabs: getComputedStyle(document.querySelector('#tabs')).display, stray: /\\bnull\\b|\\bundefined\\b/.test(document.querySelector('main').innerText) })`);
+  ok('Simple view opens first with a verdict', simple.simple && !!simple.title && simple.topics >= 4 && simple.tabs === 'none' && !simple.stray, JSON.stringify(simple));
+  await shoot('simple');
+
+  await dash(`(document.querySelector('.topic summary').click(), true)`);
+  await sleep(200);
+  await call('toggleCapture', { origin: LOCAL, on: true });
+  await dash(`(browser.runtime.sendMessage({ type: 'aiStatus' }), document.querySelector('#captureToggle').click(), true)`);
+  await sleep(1800);
+  const cap = await dash(`({ open: document.querySelector('.topic').open, text: document.querySelector('#captureText').innerText })`);
+  const capOff = await call('getStatus', { origin: LOCAL });
+  ok('capture switch works and a redraw keeps topics open', cap.open && cap.text === 'Capture off' && capOff.enabled === false, JSON.stringify({ ...cap, enabled: capOff.enabled }));
+  await dash(`(document.querySelector('#captureToggle').click(), true)`);
+  await sleep(800);
+
+  await dash(`(document.querySelector('#modeSeg [data-mode="expert"]').click(), true)`);
+  await sleep(1000);
+  const expert = await dash(`({ hash: location.hash, simple: document.body.classList.contains('mode-simple') })`);
+  await blank(); await extNav(route); await sleep(1500);
+  const again = await dash(`document.body.classList.contains('mode-simple')`);
+  ok('Expert choice is remembered', !expert.simple && expert.hash.endsWith('/overview') && again === false, JSON.stringify({ ...expert, simpleAfterReload: again }));
+
+  await dash(`(document.querySelector('#tabs [data-tab="endpoints"]').click(), true)`);
+  await sleep(900);
+  await dash(`(() => { const i = document.querySelector('input[data-k="q:ep"]'); i.focus(); i.value = 'items'; i.dispatchEvent(new Event('input')); return true; })()`);
+  await sleep(700);
+  const typed = await dash(`({ value: document.activeElement?.value, key: document.activeElement?.dataset?.k, rows: document.querySelectorAll('#view tr.click').length })`);
+  ok('filtering keeps focus and text', typed.key === 'q:ep' && typed.value === 'items' && typed.rows > 0, JSON.stringify(typed));
+  await dash(`(() => { const r = document.querySelector('#view tr.click'); r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+  await sleep(700);
+  const drawerOpen = await dash(`!document.querySelector('#drawer').hidden`);
+  await dash(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`);
+  ok('rows open with the keyboard, Escape closes', drawerOpen && await dash(`document.querySelector('#drawer').hidden`));
+
+  // a second site: nothing typed for the first may show up there
+  const OTHER = 'https://other.example';
+  const other = JSON.parse(JSON.stringify(await call('exportSite', { origin: LOCAL })).replaceAll(LOCAL, OTHER));
+  const imported = await call('importSite', { data: other });
+  ok('import adds the site', imported?.origin === OTHER, JSON.stringify(imported));
+  await blank(); await extNav(`${route}/graphql`); await sleep(1500);
+  const setHeader = await dash(`(() => { const el = [...document.querySelectorAll('#view textarea, #view input')].find((x) => /authorization|header/i.test(x.placeholder + (x.getAttribute('aria-label') || ''))); if (!el) return false; el.value = 'Authorization: Bearer secret-of-site-one'; el.dispatchEvent(new Event('input')); return true; })()`);
+  await dash(`(location.hash = '#${encodeURIComponent(OTHER)}/graphql', true)`);
+  await sleep(1500);
+  const leak = await dash(`({ title: document.querySelector('#siteTitle').innerText, leaked: [...document.querySelectorAll('#view textarea, #view input')].some((x) => x.value.includes('secret-of-site-one')) })`);
+  ok('typed GraphQL headers do not follow to another site', setHeader && leak.title === 'other.example' && !leak.leaked, JSON.stringify({ setHeader, ...leak }));
+  await dash(`(window.confirm = () => true, document.querySelector('#wipeBtn').click(), true)`);
+  await sleep(1500);
+  const gone = await dash(`({ title: document.querySelector('#siteTitle').innerText, listed: [...document.querySelectorAll('#sites a')].some((a) => a.innerText.includes('other.example')), checkOff: document.querySelector('#checkBtn').disabled, note: document.querySelector('#progress span').innerText })`);
+  ok('deleting a site clears it from the page', gone.title === 'Pick a site' && !gone.listed && gone.checkOff, JSON.stringify(gone));
+  await call('setUiMode', { mode: 'simple' });
+
+  await blank(); await extNav(`${EXT}/options/options.html`); await sleep(900);
+  const optsPage = await dash(`(() => { const s = document.querySelector('#save'); const before = s.disabled; const c = document.querySelector('#deepWatch'); c.click(); const after = s.disabled; c.click(); return { before, after, sites: document.querySelectorAll('#sitesBox .pill').length, provider: document.querySelector('#bulkProvider').value }; })()`);
+  ok('settings page loads, Save wakes up on change', optsPage.before && !optsPage.after && optsPage.sites > 0 && optsPage.provider === 'none', JSON.stringify(optsPage));
+  await dash(`(document.querySelector('#save').click(), true)`); await sleep(700);
+  ok('settings save', /Saved/.test(await dash(`document.querySelector('#saved').innerText`)));
+  const uiErrs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
+  ok('no errors in the new views', !uiErrs.length, uiErrs.slice(0, 3).join(' | '));
 
   // ---------------------------------------------------------- public sites: capture off vs on
   for (const url of PUBLIC) {
