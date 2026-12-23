@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### New
+- **Simple view**: a verdict, what stands out (with why it matters and what you can do) and short answers about sharing, storage, hidden content, data, technologies and changes. Built locally, no AI. Can be saved as a one-page summary.
+- **Expert view**: everything as before, with grouped tabs, counts, a Tools menu, a filterable findings list and links from findings to endpoints. The last view you used is remembered; Settings has the default.
+- **Full check**: one button for the script scan, hidden content, technologies and risk.
+- Capture switch in the dashboard; links to a site and view (`#site/tab`), with working Back button; rows and cards usable from the keyboard; layout for narrow windows.
+- Popup shows the verdict and top findings. Settings are grouped by topic, show unsaved changes and list captured sites.
+
+### Fixed
+- Request headers typed in the GraphQL tab, filters and the open details panel stayed when switching to another site.
+- Recorded data could be lost or mixed up after a browser restart, while importing, or when deleting a site during capture.
+- Redirects lost their hops, and long-running streams were never recorded.
+- Exports masked cookie and storage values but not passwords, tokens and personal fields in stored JSON. Fields named like passwords, PINs or card numbers are now blanked before a request body is stored.
+- The prober reported pages that do not exist on sites that answer 200 to everything.
+- False alarms: CSRF tokens reported as login tokens, first-party paths taken for trackers, ordinary hosts taken for local-network addresses.
+- "Copy as curl" broke on quotes and could run part of a URL as a shell command.
+- The dashboard lost focus while filtering, closed open groups on live updates, kept showing a deleted site and hid errors from failed actions.
+- "AI explain" in the popup ran without showing the cost first. It now lives in the dashboard, with the estimate.
+
 ## 0.1.0 — first public release (development preview)
 
 SiteLore maps every request, API endpoint and JSON payload a website uses into a local knowledge base in your browser. It works without AI; AI is an optional layer that explains endpoints.

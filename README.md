@@ -23,25 +23,28 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 
 [Install](#-install-in-30-seconds) · [No AI needed](#-no-ai-no-problem) · [Features](#-features) · [How it works](#-how-it-works) · [Token savings](#-built-to-save-tokens) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
 
-<img src="docs/screenshots/overview.png" alt="SiteLore dashboard: overview of a site's requests, endpoints, technologies and risk" width="860">
+<img src="docs/screenshots/simple.png" alt="SiteLore Simple view: a plain-language verdict, what stands out and who the site shares data with" width="860">
 
 <table>
 <tr>
-<td><img src="docs/screenshots/popup.png" alt="SiteLore popup: technologies at a glance and capture controls" width="260"></td>
-<td><img src="docs/screenshots/graphql.png" alt="GraphQL schema viewer with operations the site never calls" width="560"></td>
+<td><img src="docs/screenshots/popup.png" alt="SiteLore popup: verdict, top findings and technologies at a glance" width="260"></td>
+<td><img src="docs/screenshots/overview.png" alt="SiteLore Expert view: requests, endpoints, technologies and risk" width="560"></td>
 </tr>
 </table>
 
 <sub>Screenshots use a fictional shop (<code>shop.example</code>). Regenerate them with <code>CHROME=/path/to/chrome npm run screenshots</code>.</sub>
 
 <details>
-<summary><b>More screenshots</b>: endpoints, WebSocket messages, change history, storage, risk</summary>
+<summary><b>More screenshots</b>: endpoints, findings, GraphQL, WebSocket messages, change history, storage, risk, settings</summary>
 
 <img src="docs/screenshots/endpoints.png" alt="Endpoints table" width="860">
+<img src="docs/screenshots/findings.png" alt="Findings grouped by type with explanations" width="860">
+<img src="docs/screenshots/graphql.png" alt="GraphQL schema viewer with operations the site never calls" width="860">
 <img src="docs/screenshots/sockets.png" alt="WebSocket message types and frame log" width="860">
 <img src="docs/screenshots/history.png" alt="Change history timeline" width="860">
 <img src="docs/screenshots/storage.png" alt="Cookies, localStorage and sessionStorage" width="860">
 <img src="docs/screenshots/risk.png" alt="Sketchy behavior report" width="860">
+<img src="docs/screenshots/settings.png" alt="Settings" width="860">
 </details>
 
 </div>
@@ -50,6 +53,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 
 ## ✨ Why SiteLore?
 
+- 👁️ **Simple or Expert, one click apart.** The *Simple* view answers in plain words: is this site worrying, what stands out, who else hears about your visit. The *Expert* view has every request, endpoint and tool.
 - 🔌 **Works without AI.** Everything except the explanations and chat runs locally. Add Ollama, DeepSeek, Gemini, OpenAI or Claude only if you want them.
 - 🗂️ **Every endpoint organized.** A path tree grouped by API area, with hits, status mix, methods, sources, auth and JSON schemas, plus site-wide stats.
 - 🧭 **See the whole site, not just JSON.** Every request is logged and classified: documents, XHR/fetch, GraphQL, websockets, scripts, images, fonts, beacons, trackers and redirects. You get a picture of the site's **architecture, tech stack, hosts and third parties**.
@@ -119,7 +123,8 @@ What the local endpoint map and stats look like (illustrative):
 | 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
 | 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
 | 🖥️ | **Clean dark UI** | A dark dashboard with restrained gold, dark-fantasy accents, an endpoint path tree, stats strips and fast filters |
-| 📤 | **Export** | Full KB as JSON (import it on another machine), a shareable **Markdown report**, an **OpenAPI 3.1 spec** or a **Postman collection** of the API SiteLore reconstructed |
+| 📝 | **Plain-language summary** | A verdict, the findings ranked by importance with what they mean and what you can do, and short answers about sharing, storage, hidden content, data, technologies and changes. Built locally from rules, no AI |
+| 📤 | **Export** | A one-page **summary**, the full KB as JSON (import it on another machine), a shareable **Markdown report**, an **OpenAPI 3.1 spec** or a **Postman collection** of the API SiteLore reconstructed |
 
 ## 🪶 Light touch on pages
 
@@ -135,7 +140,7 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 
 1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
 2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
-3. Pin the 📜 icon and open any site. The popup shows **what the site is built with** right away; click **Capture & reload** to start recording it.
+3. Pin the SiteLore button and open any site. The popup shows **what the site is built with** right away; click **Capture & reload** to start recording it.
 
 > Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
 
@@ -153,12 +158,12 @@ FIREFOX=/path/to/firefox npm run firefox   # real Firefox, headless, over WebDri
 
 ## 🧑‍💻 Usage
 
-1. **Capture.** Turn SiteLore on for a site and browse normally. Every request flows into the knowledge base live.
-2. **Scan.** 🔎 *Scan JS* pulls endpoints out of the site's own bundles, `robots.txt` and the sitemap.
-3. **Find hidden.** 🕵 *Find hidden* runs the local heuristics. No AI and no network needed.
-4. **Analyze.** 🧠 *Analyze* shows a token estimate first, then explains new/changed endpoints and writes a site summary with leads.
-5. **Ask.** Use the *Ask the KB* tab to query everything in plain English.
-6. **Export.** Download a JSON KB, a Markdown report, an OpenAPI 3.1 spec or a Postman collection.
+1. **Capture.** Open a site, click the toolbar button, choose **Capture & reload** and use the site for a moment.
+2. **Read the summary.** *Open the summary* shows the **Simple view**: a verdict, what stands out and short answers about the site. Click any line for what it means and what you can do.
+3. **Run a full check.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
+4. **Go deeper.** Switch to **Expert** for endpoints, requests, GraphQL, sockets, pages, findings, risk, storage and history. The single checks, the prober and AI are under *Tools*. SiteLore remembers which view you prefer.
+5. **Export.** A readable summary, the full Markdown report, a JSON KB, an OpenAPI 3.1 spec or a Postman collection.
+6. **Ask (optional).** With an AI provider set, *AI explain* shows a token estimate first, then describes new or changed endpoints; *Ask AI* answers questions about the site.
 
 ## ⚙️ How it works
 
@@ -183,7 +188,7 @@ flowchart LR
 SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, web servers, CDNs, analytics, tag managers, payment providers, A/B testing tools and more, with versions when they can be read) using the **[webappanalyzer](https://github.com/enthec/webappanalyzer)** fingerprint rules: an open-source (**GPL-3.0**), community-maintained fork of the rules Wappalyzer published before it went closed-source.
 
 - **Not bundled.** SiteLore stays MIT. The rules are downloaded by your browser from the webappanalyzer repository the first time they are needed (about 3.5 MB, nothing about you or your sites is sent) and refreshed weekly. You can point SiteLore at a fork or a self-hosted copy in Settings, or turn detection off.
-- **Quick glance in the popup, on any site.** Click the 📜 icon: SiteLore reads the open page once (read-only), plus its response headers and cookies, and lists the stack grouped by category (CMS, frameworks, server, CDN, analytics…) with versions. Nothing is stored for sites you aren't capturing.
+- **Quick glance in the popup, on any site.** Click the SiteLore button: SiteLore reads the open page once (read-only), plus its response headers and cookies, and lists the stack grouped by category (CMS, frameworks, server, CDN, analytics…) with versions. Nothing is stored for sites you aren't capturing.
 - **Matched locally** against what SiteLore already sees on captured sites: document response headers, cookies, script URLs, XHR hosts and page URLs, plus a read-only page probe (meta tags, JS globals, DOM selectors, HTML).
 - **Wappalyzer-compatible engine** (`lib/techdb.js`): versions (`\;version:\1`), confidence, `implies`, `requires`, `requiresCategory` and `excludes`, with bounded quantifiers to avoid ReDoS.
 - A small set of built-in rules still works offline if the rules can't be downloaded.
@@ -289,7 +294,7 @@ AI is **optional and off by default**. Configure a provider in **Settings** (key
 | **DeepSeek** | ✅ | `deepseek-chat` | OpenAI-compatible endpoint, very cheap for bulk passes |
 | **Google Gemini** | ✅ | `gemini-2.5-flash` | JSON mode via `responseMimeType` |
 | **OpenAI-compatible** | optional | `gpt-4o-mini` | Works with OpenAI, OpenRouter, LM Studio, vLLM, Groq, Together… (just change the base URL) |
-| **Anthropic Claude** | ✅ | `claude-sonnet-5-5` | Great for the synthesis tier |
+| **Anthropic Claude** | ✅ | `claude-sonnet-5-6` | Great for the synthesis tier |
 
 Every provider has a **Test** button. Models are just text fields, so use whatever your account offers.
 
@@ -304,7 +309,7 @@ Every provider has a **Test** button. Models are just text fields, so use whatev
 
 ## ⚖️ Responsible use
 
-SiteLore is **passive by default**: it records traffic your own browser already makes. *Scan JS* fetches public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
+SiteLore is **passive by default**: it records traffic your own browser already makes. *Full check* and *Scan scripts* fetch public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
 Only use active features on sites **you own or are explicitly authorised to test** (e.g. within a bug bounty program's scope). You are responsible for how you use this tool.
 
 ## 🏛 Architecture
@@ -321,7 +326,8 @@ background/
   analyzer.js              incremental, batched, budgeted, hierarchical AI analysis + chat
   llm/                     ollama · openai_compat (DeepSeek/OpenAI/…) · gemini · anthropic
   kb.js · settings.js      IndexedDB store, settings
-lib/                       pure, unit-tested: classify, template, schema, compact, redact, jsextract, sketchy, report
+lib/                       pure, unit-tested: classify, template, schema, compact, redact, jsextract, sketchy, report,
+                           summary + findings (the Simple view's verdict and wording)
 content/content.js         inline JSON, state globals, forms, comments, hidden links, feeds
 content/watch.js           runtime API watcher (fingerprinting, input capture, clipboard, pop-ups…)
 popup/ dashboard/ options/ UI (plain HTML/CSS/JS)
@@ -347,6 +353,7 @@ npm run build   # package as .zip/.xpi
 - [x] OpenAPI 3.1 / Postman export of the reconstructed API
 - [x] WebSocket message capture with message types and shapes
 - [x] GraphQL schema viewer: operations from traffic, introspection, used/unused fields, SDL, query builder
+- [x] Simple view (plain-language summary) and Expert view
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org
 
