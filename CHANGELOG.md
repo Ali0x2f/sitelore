@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-23
 
 ### New
 - **Simple view**: a verdict, what stands out (with why it matters and what you can do) and short answers about sharing, storage, hidden content, data, technologies and changes. Built locally, no AI. Can be saved as a one-page summary.

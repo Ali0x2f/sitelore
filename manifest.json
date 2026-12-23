@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "SiteLore",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Map every request, API endpoint and JSON on a website into a local AI-powered knowledge base, and uncover hidden endpoints, fields and feeds.",
   "homepage_url": "https://github.com/Ali0x2f/sitelore",
   "browser_specific_settings": {
