@@ -172,7 +172,7 @@ ok('popup glance on a captured site includes the stored stack', g2.items.some((t
 // ---- WebSocket messages (opt-in capture)
 await call('saveSettings', { patch: { wsCapture: true } });
 await sleep(250);
-ok('WebSocket capture script registered at document_start only when enabled', browser._registered.some((r) => r.js[0].file === 'content/wscapture.js' && r.runAt === 'document_start'));
+ok('WebSocket capture script registered at document_start only when enabled', browser._registered.some((r) => r.js[0].file === '/content/wscapture.js' && r.runAt === 'document_start'));
 const wsJwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U';
 await call('wsFrames', {
   page: TAB.url,

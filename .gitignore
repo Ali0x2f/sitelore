@@ -5,3 +5,4 @@ web-ext-artifacts/
 .env
 .DS_Store
 live-report.json
+firefox-shots/

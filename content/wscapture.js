@@ -28,13 +28,21 @@
   function decode(data) {
     if (typeof data === 'string') return { text: data.slice(0, MAX_TEXT), size: data.length };
     try {
-      if (data && typeof data.byteLength === 'number') { // ArrayBuffer / typed array
-        const bytes = new Uint8Array(data.buffer ? data.buffer : data).slice(0, MAX_TEXT);
+      // A page ArrayBuffer/Blob reaches us behind an Xray wrapper that hides byteLength/size: read them
+      // from the unwrapped object (read-only; nothing is written back to the page).
+      const raw = (data && data.wrappedJSObject) || data;
+      const len = raw && raw.byteLength;
+      if (typeof len === 'number') { // ArrayBuffer / typed array
         let text = null;
-        try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); if (/[\x00-\x08\x0e-\x1f]/.test(text)) text = null; } catch { text = null; }
-        return { text, size: data.byteLength, binary: 'arraybuffer' };
+        try {
+          const n = Math.min(len, MAX_TEXT);
+          const bytes = new Uint8Array(raw.buffer ? raw.buffer.slice(raw.byteOffset, raw.byteOffset + n) : raw.slice(0, n));
+          text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          if (/[\x00-\x08\x0e-\x1f]/.test(text)) text = null;
+        } catch { text = null; }
+        return { text, size: len, binary: 'arraybuffer' };
       }
-      if (data && typeof data.size === 'number') return { text: null, size: data.size, binary: 'blob' };
+      if (raw && typeof raw.size === 'number') return { text: null, size: raw.size, binary: 'blob' };
     } catch { /* cross-compartment oddity: size unknown */ }
     return { text: null, size: 0, binary: 'unknown' };
   }

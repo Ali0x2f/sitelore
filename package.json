@@ -12,7 +12,8 @@
     "e2e": "node scripts/simulate.mjs .",
     "live": "node --dns-result-order=ipv4first scripts/live-sites.mjs .",
     "check": "npm test && npm run e2e && npm run lint",
-    "screenshots": "node --experimental-websocket scripts/screenshots.mjs"
+    "screenshots": "node --experimental-websocket scripts/screenshots.mjs",
+    "firefox": "node --experimental-websocket scripts/firefox-test.mjs"
   },
   "license": "MIT",
   "devDependencies": {
