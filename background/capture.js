@@ -4,7 +4,8 @@ import { wantsBody } from '../lib/classify.js';
 import { getSettings } from './settings.js';
 
 const pending = new Map();   // requestId -> record
-const tabTop = new Map();    // tabId -> top-level document URL
+const chains = new Map();    // requestId -> redirects so far (every hop reuses the request id)
+const tabTop = new Map();    // tabId -> top-level document URL (fallback only)
 const REQ_BODY_CAP = 64 * 1024;
 const NOTABLE_RES_HEADERS = new Set([
   'server', 'x-powered-by', 'x-generator', 'x-aspnet-version', 'x-runtime', 'via',
@@ -19,7 +20,14 @@ let sink = () => {};
 let settingsCache = { bodyCapBytes: 2 * 1024 * 1024, captureAll: false, enabledSites: [] };
 const isCaptured = (origin) => settingsCache.captureAll || (settingsCache.enabledSites || []).includes(origin);
 
-export function topUrlOf(tabId) { return tabTop.get(tabId); }
+/** The page a request belongs to. The browser's own answer comes first: the last URL opened in a tab
+ *  may have been a download, which leaves the old page in place. */
+function topUrlOf(d) {
+  if (d.type === 'main_frame') return d.url;
+  const frames = d.frameAncestors || [];
+  const own = d.frameId === 0 ? d.documentUrl : frames[frames.length - 1]?.url;
+  return [own, tabTop.get(d.tabId), d.documentUrl, d.originUrl].find((u) => originOf(u));
+}
 
 function decodeRequestBody(rb) {
   if (!rb) return undefined;
@@ -101,16 +109,18 @@ export function startCapture({ onRecord }) {
   wr.onBeforeRequest.addListener((d) => {
     if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
     if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
-    const topUrl = d.type === 'main_frame' ? d.url
-      : tabTop.get(d.tabId) || d.frameAncestors?.[d.frameAncestors.length - 1]?.url || d.documentUrl || d.originUrl;
+    const topUrl = topUrlOf(d);
     const origin = originOf(topUrl);
+    const chain = chains.get(d.requestId) || [];
+    chains.delete(d.requestId);
+    pending.delete(d.requestId); // a redirect to a site that is not captured must not keep the old record alive
     if (!origin || !isCaptured(origin)) return;
     const rec = {
       requestId: d.requestId, tabId: d.tabId, origin, topHost: safeUrl(topUrl)?.hostname,
       pageUrl: d.type === 'main_frame' ? d.url : (d.documentUrl || topUrl),
       url: d.url, method: d.method, type: d.type, ts: d.timeStamp,
       initiator: d.originUrl, requestBody: decodeRequestBody(d.requestBody),
-      urlClassification: d.urlClassification, redirects: [], completed: false, bodyDone: true,
+      urlClassification: d.urlClassification, redirects: [...chain], completed: false, bodyDone: true,
     };
     pending.set(d.requestId, rec);
   }, filter, ['requestBody']);
@@ -165,10 +175,21 @@ export function startCapture({ onRecord }) {
 
   wr.onBeforeRedirect.addListener((d) => {
     const rec = pending.get(d.requestId);
-    if (rec) rec.redirects.push({ from: d.url, to: d.redirectUrl, status: d.statusCode });
+    if (!rec) return;
+    // this hop is finished: record it, and hand the chain to the next hop (same request id)
+    rec.redirects.push({ from: d.url, to: d.redirectUrl, status: d.statusCode });
+    chains.set(d.requestId, rec.redirects.slice(-20));
+    if (chains.size > 500) chains.delete(chains.keys().next().value);
+    rec.isHop = true;
+    rec.status = d.statusCode || rec.status;
+    rec.duration = Math.round(d.timeStamp - rec.ts);
+    rec.completed = true;
+    rec.bodyDone = true;
+    finish(rec);
   }, filter);
 
   wr.onCompleted.addListener((d) => {
+    chains.delete(d.requestId);
     const rec = pending.get(d.requestId);
     if (!rec) return;
     rec.completed = true;
@@ -182,6 +203,7 @@ export function startCapture({ onRecord }) {
   }, filter);
 
   wr.onErrorOccurred.addListener((d) => {
+    chains.delete(d.requestId);
     const rec = pending.get(d.requestId);
     if (!rec) return;
     rec.error = d.error;
@@ -193,11 +215,23 @@ export function startCapture({ onRecord }) {
 
   browser.tabs.onRemoved.addListener((tabId) => tabTop.delete(tabId));
 
-  // safety net: forget requests that never completed (2 min)
-  setInterval(() => {
-    const cutoff = performance.timeOrigin + performance.now() - 120000;
-    for (const [id, rec] of pending) if (rec.ts < cutoff) pending.delete(id);
-  }, 30000);
+  setInterval(sweepPending, 30000);
+}
+
+/** Requests that stay open (event streams, long downloads) are recorded once they have answered;
+ *  ones that never answer are forgotten after 10 minutes. */
+export function sweepPending() {
+  const now = performance.timeOrigin + performance.now();
+  for (const [id, rec] of pending) {
+    const age = now - rec.ts;
+    if (age < 120000) continue;
+    if (rec.status && (rec.bodyDone || age > 600000)) {
+      rec.stillOpen = true;
+      rec.completed = true;
+      rec.bodyDone = true;
+      finish(rec);
+    } else if (age > 600000) pending.delete(id);
+  }
 }
 
 getSettings().then((s) => { settingsCache = s; });

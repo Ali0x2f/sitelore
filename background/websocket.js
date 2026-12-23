@@ -4,7 +4,7 @@
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { isEnabled } from './settings.js';
-import { absorbFrame } from '../lib/wsframes.js';
+import { absorbFrame, countDropped } from '../lib/wsframes.js';
 import { templateUrl } from '../lib/template.js';
 import { safeUrl, originOf, isThirdParty, truncate } from '../lib/util.js';
 
@@ -70,9 +70,8 @@ export async function handleFrames({ frames = [], sockets = [], page, sender }) 
     const frame = { dir: f.dir === 'out' ? 'out' : 'in', ts: Number(f.ts) || Date.now(), size: Number(f.size) || 0, data: typeof f.data === 'string' ? f.data.slice(0, 4096) : null, binary: f.binary ? String(f.binary).slice(0, 20) : undefined };
     if (f.dropped) {
       // over the per-second budget: counted, not parsed or stored
-      ep.ws = ep.ws || absorbFrame(null, { ...frame, data: null }).ws;
-      ep.ws.dropped = (ep.ws.dropped || 0) + 1;
-      ep.ws[frame.dir]++;
+      ep.ws = countDropped(ep.ws, frame);
+      pipeline.putCachedEndpoint(ep);
       continue;
     }
     const r = absorbFrame(ep.ws, frame);
@@ -93,4 +92,11 @@ export async function getFrames({ origin, endpointId, limit = 500 }) {
   await flushFrames();
   const list = endpointId ? await kb.byIndex('wsframes', 'endpointId', endpointId) : await kb.byIndex('wsframes', 'origin', origin);
   return list.slice(-limit).reverse();
+}
+
+/** Drop frames and socket references of a site (after wipe/import). */
+export function forget(origin) {
+  buffer = buffer.filter((f) => f.origin !== origin);
+  pruneDue.delete(origin);
+  for (const [k, ref] of socketsByTab) if (ref.origin === origin) socketsByTab.delete(k);
 }

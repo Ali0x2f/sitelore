@@ -74,6 +74,6 @@ export async function complete(name, cfg, { system, prompt, json = false, maxTok
 }
 
 export async function testProvider(name, cfg) {
-  const r = await complete(name, cfg, { system: 'Reply with JSON.', prompt: 'Return {"ok":true}', json: true, maxTokens: 50, useCache: false });
+  const r = await complete(name, cfg, { system: 'Reply with JSON.', prompt: 'Return {"ok":true}', json: true, maxTokens: 600, useCache: false });
   return { ok: !!r.json?.ok, usage: r.usage };
 }

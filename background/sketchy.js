@@ -75,7 +75,11 @@ export async function recordCode(origin, file, report) {
   pipeline.markSiteDirty(origin);
 }
 
+/** Cancel a pending check (after wipe/import). */
+export function forget(origin) { clearTimeout(timers.get(origin)); timers.delete(origin); }
+
 export async function detect({ origin }) {
+  if (!(await pipeline.hasSite(origin))) return { score: 0, level: 'clean', breakdown: {}, count: 0, message: 'Nothing is captured for this site yet' };
   const site = await pipeline.getSite(origin);
   const findings = buildFindings(origin, bucket(site), site);
   const old = await kb.byIndex('findings', 'origin', origin);
@@ -89,7 +93,7 @@ export async function detect({ origin }) {
 }
 
 export async function getSketchy({ origin }) {
-  const site = await pipeline.getSite(origin);
+  const site = await kb.get('sites', origin) || {};
   const findings = (await kb.byIndex('findings', 'origin', origin)).filter((f) => f.source === 'sketchy');
   return { score: site.sketchyScore || null, findings, signals: { net: Object.keys(site.sketchy?.net || {}).length, rt: Object.keys(site.sketchy?.rt || {}).length } };
 }

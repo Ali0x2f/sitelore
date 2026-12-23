@@ -14,6 +14,7 @@ let spec = null;      // probe spec for content scripts
 let meta = null;      // { fetchedAt, count, base }
 let loading = null;
 let downloading = null;
+let retryAt = 0;      // after a failed download, wait before trying again
 const signals = new Map();   // origin -> accumulated network signals
 const timers = new Map();
 
@@ -27,7 +28,7 @@ async function loadDb() {
       spec = probeSpec(db);
       meta = { fetchedAt: rec.fetchedAt, count: db.count, base: rec.base };
       if (Date.now() - rec.fetchedAt > STALE_MS) updateDb().catch(() => {});
-    } else {
+    } else if (Date.now() > retryAt) {
       updateDb().catch((e) => console.warn('[sitelore] tech db download failed', e));
     }
     return db;
@@ -58,7 +59,7 @@ export async function updateDb() {
     spec = probeSpec(db);
     meta = { fetchedAt: rec.fetchedAt, count: db.count, base };
     return { count: db.count, message: `${db.count} technology fingerprints loaded from ${SOURCE.name}` };
-  })().finally(() => { downloading = null; });
+  })().catch((e) => { retryAt = Date.now() + 10 * 60 * 1000; throw e; }).finally(() => { downloading = null; });
   return downloading;
 }
 
@@ -94,7 +95,7 @@ function schedule(origin, ms, page) {
 
 async function run(origin, page = null) {
   const s = await getSettings();
-  if (!s.techDetect || !(await loadDb())) return { found: 0 };
+  if (!s.techDetect || !(await loadDb()) || !(await pipeline.hasSite(origin))) return { found: 0 };
   const site = await pipeline.getSite(origin);
   const n = sig(origin);
   const cookies = {};
@@ -130,6 +131,7 @@ export async function getSpec({ sender }) {
   const s = await getSettings();
   if (!origin || !s.techDetect || !(await isEnabled(origin))) return null;
   await loadDb();
+  if (!db && downloading) await downloading.catch(() => {}); // first run: wait, or this page is never probed
   return spec;
 }
 
@@ -143,11 +145,20 @@ export async function handlePageTech({ probe, sender }) {
     html: String(probe.html || '').slice(0, 400000), scripts: String(probe.scripts || '').slice(0, 200000),
     text: String(probe.text || '').slice(0, 60000), scriptSrc: (probe.scriptSrc || []).slice(0, 300),
   };
+  await pipeline.getSite(origin);
   await run(origin, page);
   return { ok: true };
 }
 
+/** Drop collected signals of a site (after wipe/import). */
+export function forget(origin) {
+  clearTimeout(timers.get(origin));
+  timers.delete(origin);
+  signals.delete(origin);
+}
+
 export async function detectNow({ origin }) {
+  if (!(await getSettings()).techDetect) return { found: 0, message: 'Technology detection is off. Turn it on in Settings.' };
   const r = await run(origin);
   await pipeline.flush();
   return { ...r, message: db ? `${r.found} technologies matched (${SOURCE.name} rules)` : 'Fingerprint rules not downloaded yet. Check your connection or update them in settings.' };

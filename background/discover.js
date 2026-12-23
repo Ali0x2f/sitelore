@@ -29,9 +29,11 @@ function finding(origin, source, type, key, f) {
 }
 
 async function replaceFindings(origin, source, list) {
+  list = [...new Map(list.map((f) => [f.id, f])).values()];
   const old = await kb.byIndex('findings', 'origin', origin);
   for (const f of old.filter((x) => x.source === source)) await kb.del('findings', f.id);
   await kb.putMany('findings', list);
+  return list.length;
 }
 
 async function fetchText(url, { maxBytes = MAX_JS_BYTES, timeoutMs = 15000 } = {}) {
@@ -109,8 +111,9 @@ export async function scanJS({ origin }) {
       if (STATIC_FILE.test(absU.pathname) || junkPath(absU.pathname)) continue;
       found++;
       const res = await addDiscovered(origin, abs, 'jsscan', { idx, jsRef: { file, context: truncate(e.context, 160) } });
-      if (res?.isNew) {
-        newEndpoints++;
+      if (res?.isNew) newEndpoints++;
+      // reported on every scan until the path shows up in real traffic
+      if (res && !res.ep.sources.includes('network')) {
         const preprod = PREPROD_HOST.test(absU.hostname);
         if (e.interesting || preprod) findings.push(finding(origin, 'scan', 'js-endpoint', res.ep.template, {
           severity: preprod || /admin|debug|internal|actuator|swagger|openapi|graphiql|\.env|\.git|phpinfo|impersonat|sudo/i.test(pathOf(e.value)) ? 'medium' : 'low',
@@ -125,7 +128,8 @@ export async function scanJS({ origin }) {
       }));
     }
     if (sourceMap) {
-      const mapUrl = new URL(sourceMap, scriptUrl).href;
+      let mapUrl = sourceMap;
+      try { mapUrl = new URL(sourceMap, scriptUrl).href; } catch { /* malformed: report it as written */ }
       findings.push(finding(origin, 'scan', 'source-map', mapUrl, {
         severity: 'low', title: `Source map referenced: ${truncate(mapUrl.split('/').pop(), 60)}`, detail: 'Source maps can expose original source code, comments and internal paths.', evidence: mapUrl,
       }));
@@ -165,12 +169,12 @@ export async function scanJS({ origin }) {
     }
   } catch { /* ignore */ }
   pipeline.markSiteDirty(origin);
-  await replaceFindings(origin, 'scan', findings);
+  const kept = await replaceFindings(origin, 'scan', findings);
   await pipeline.flush();
   await sketchyDetect({ origin });
-  const message = `Scanned ${firstParty.length} scripts · ${found} endpoint strings · ${newEndpoints} new endpoints · ${findings.length} findings`;
+  const message = `Scanned ${firstParty.length} scripts · ${found} endpoint strings · ${newEndpoints} new endpoints · ${kept} findings`;
   progress(origin, 1, 1, message);
-  return { scripts: firstParty.length, found, newEndpoints, findings: findings.length, message };
+  return { scripts: firstParty.length, found, newEndpoints, findings: kept, message };
 }
 
 // ------------------------------------------------------------------ Probe (opt-in, same origin, GET only)
@@ -191,10 +195,25 @@ export async function probe({ origin }) {
   const idx = await keyIndex(origin);
   let n = 0;
   let hits = 0;
+  // Many sites answer every path with the same page. Ask for one that cannot exist, to know what "no" looks like.
+  const titleOf = (t) => (t.match(/<title[^>]*>([^<]*)/i)?.[1] || '').trim();
+  let nope = null;
+  try { nope = await fetchText(`${origin}/sitelore-${hash(origin + Date.now())}`, { maxBytes: 512 * 1024, timeoutMs: 10000 }); } catch { /* offline or blocked */ }
+  const looksMissing = (path, r) => {
+    const html = /html/i.test(r.type);
+    if (html && /\.(json|xml|txt)$|^\/(feed|rss|api|graphql)\/?$/i.test(path)) return true; // a page where a file or API was asked for
+    if (html && r.finalUrl.replace(/\/$/, '') === origin && path !== '/') return true;      // sent back to the home page
+    return !!(nope?.ok && html && /html/i.test(nope.type) && (r.text === nope.text || titleOf(r.text) === titleOf(nope.text)));
+  };
   for (const [url, ep] of list) {
     progress(origin, n++, list.length, `GET ${truncate(url.replace(origin, ''), 70)}`);
     let r;
+    const path = url.replace(origin, '');
     try { r = await fetchText(url, { maxBytes: 512 * 1024, timeoutMs: 10000 }); } catch { continue; }
+    finally { await new Promise((res) => setTimeout(res, settings.probeDelayMs)); }
+    const real = r.ok && !looksMissing(path, r);
+    const guarded = [400, 401, 403, 405].includes(r.status) && nope?.status !== r.status; // exists, but not for a plain visitor
+    if (!ep && !real && !guarded) continue; // a guessed path that is not there is not an endpoint
     const target = ep || (await addDiscovered(origin, url, 'probe', { idx }))?.ep;
     if (!target) continue;
     if (!target.sources.includes('probe')) target.sources.push('probe');
@@ -202,13 +221,11 @@ export async function probe({ origin }) {
     target.probe = { status: r.status, type: r.type.split(';')[0], size: r.size, ts: Date.now(), finalUrl: r.finalUrl };
     const ct = r.type.split(';')[0];
     if (ct && !target.contentTypes.includes(ct)) target.contentTypes.push(ct);
-    const soft404 = /html/i.test(r.type) && r.finalUrl.replace(/\/$/, '') === origin; // redirected to home
-    if (r.ok && !soft404) {
+    if (real) {
       hits++;
       const json = tryParseJSON(r.text);
       if (json !== undefined) pipeline.absorbJSON(target, json, { url, status: r.status, rawText: r.text });
       if (/rss|atom|feed/i.test(r.type) || /<(rss|feed)[\s>]/i.test(r.text.slice(0, 500))) target.category = 'feed';
-      const path = url.replace(origin, '');
       const interesting = INTERESTING_PATH.test(path) || /swagger|openapi|api-docs|graphql|security\.txt|openid/.test(path);
       findings.push(finding(origin, 'probe', target.category === 'feed' ? 'feed' : 'probe-hit', path, {
         severity: /swagger|openapi|api-docs|actuator|admin|debug|\.env|\.git/.test(path) ? 'medium' : interesting ? 'low' : 'info',
@@ -216,7 +233,6 @@ export async function probe({ origin }) {
       }));
     }
     pipeline.putCachedEndpoint(target);
-    await new Promise((res) => setTimeout(res, settings.probeDelayMs));
   }
   await replaceFindings(origin, 'probe', findings);
   await pipeline.flush();
@@ -251,7 +267,7 @@ export async function findHidden({ origin }) {
           severity: sens.length ? 'medium' : 'low', endpointId: e.id,
           title: `${hidden.length} fields from ${truncate(`${e.method} ${e.template}`, 90)} never shown on a page`,
           detail: (sens.length ? `Sensitive-looking: ${sens.map((l) => l.path).slice(0, 8).join(', ')}. ` : '') + `Not rendered: ${hidden.map((l) => l.path).slice(0, 15).join(', ')}`,
-          evidence: hidden.slice(0, 3).map((l) => `${l.path}=${truncate(String(l.ex), 30)}`).join(' · '),
+          evidence: hidden.slice(0, 3).map((l) => `${l.path}=${sens.includes(l) || l.f === 'email' ? '•••' : truncate(String(l.ex), 30)}`).join(' · '),
         }));
       }
     }
@@ -337,8 +353,8 @@ export async function findHidden({ origin }) {
   const trackers = Object.entries(site.hosts || {}).filter(([, v]) => v.categories.tracker || v.categories.beacon);
   if (trackers.length) F.push(finding(origin, 'heuristic', 'trackers', 'all', { severity: 'info', title: `${trackers.length} tracking/analytics hosts`, detail: trackers.map(([h, v]) => `${h}(${v.count})`).join(' '), evidence: '' }));
 
-  await replaceFindings(origin, 'heuristic', F);
-  const message = `Hidden-content finder: ${F.length} findings`;
+  const kept = await replaceFindings(origin, 'heuristic', F);
+  const message = `Hidden-content finder: ${kept} findings`;
   progress(origin, 1, 1, message);
-  return { findings: F.length, message };
+  return { findings: kept, message };
 }

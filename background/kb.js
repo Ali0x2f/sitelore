@@ -1,4 +1,7 @@
 // IndexedDB knowledge base. Every store is scoped by `origin` (the top-level site).
+import { originOf } from '../lib/util.js';
+import { redactExport } from '../lib/redact.js';
+
 const DB_NAME = 'sitelore';
 const DB_VERSION = 4;
 export const WS_FRAME_CAP_PER_SITE = 5000;
@@ -167,7 +170,7 @@ export async function wipeSite(origin) {
 
 /** Full export of a site. API keys are never included (they live in storage.local).
  *  Cookie/storage values are masked unless includeStorageValues is true. */
-export async function exportSite(origin, { includeStorageValues = false, mask = (v) => v, redact = (v) => v } = {}) {
+export async function exportSite(origin, { includeStorageValues = false, mask = (v) => v } = {}) {
   const storage = (await byIndex('storage', 'origin', origin)).map((e) => (includeStorageValues ? e : { ...e, value: mask(e.value), jwt: e.jwt ? { ...e.jwt, claims: Object.fromEntries(Object.keys(e.jwt.claims || {}).map((k) => [k, '…'])) } : null }));
   const [site, endpoints, samples, pages, findings, requests, history, wsframes, graphql] = await Promise.all([
     get('sites', origin),
@@ -180,22 +183,30 @@ export async function exportSite(origin, { includeStorageValues = false, mask = 
     byIndex('wsframes', 'origin', origin),
     get('meta', `graphql:${origin}`),
   ]);
-  // WebSocket frames often carry auth messages: token-looking strings are masked in exports
-  const frames = wsframes.slice(-1000).map((f) => ({ ...f, data: f.data == null ? f.data : redact(f.data) }));
-  return { format: 'sitelore-kb', version: 4, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage, history, wsframes: frames, graphql: graphql || null };
+  // bodies, examples and frames can carry tokens and personal data: masked in every export
+  return redactExport({ format: 'sitelore-kb', version: 4, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage, history, wsframes: wsframes.slice(-1000), graphql: graphql || null });
 }
 
+/** Import an export file. It replaces what is stored for that site, so importing twice adds nothing. */
 export async function importSite(data) {
-  if (data?.format !== 'sitelore-kb') throw new Error('Not a Sitelore export');
-  if (data.site) await put('sites', data.site);
-  await putMany('endpoints', data.endpoints || []);
-  await putMany('samples', (data.samples || []).map(({ id, ...s }) => s));
-  await putMany('pages', data.pages || []);
-  await putMany('findings', data.findings || []);
-  await putMany('requests', (data.requests || []).map(({ id, ...r }) => r));
-  await putMany('storage', data.storage || []);
-  await putMany('history', (data.history || []).map(({ id, ...r }) => r));
-  await putMany('wsframes', (data.wsframes || []).map(({ id, ...r }) => r));
-  if (data.graphql?.key) await put('meta', data.graphql);
-  return data.site?.origin;
+  if (data?.format !== 'sitelore-kb') throw new Error('This is not a SiteLore export file');
+  const origin = data.site?.origin;
+  if (!origin || originOf(origin) !== origin) throw new Error('The file does not name a valid site');
+  // every row belongs to the imported site, whatever the file says
+  const rows = (list, key) => (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object' && (!key || typeof r[key] === 'string')).map((r) => ({ ...r, origin }));
+  const fresh = (list) => rows(list).map(({ id, ...r }) => r);
+  const chat = await get('chats', origin);
+  await wipeSite(origin);
+  await put('sites', { hosts: {}, tech: {}, assets: {}, categories: {}, cookies: [], securityHeaders: {}, usage: {}, requestCount: 0, firstSeen: Date.now(), lastSeen: Date.now(), ...data.site });
+  await putMany('endpoints', rows(data.endpoints, 'id').map((e) => ({ hits: 0, statuses: {}, contentTypes: [], examples: [], sources: [], auth: [], reqHeaderNames: [], pages: [], ...e })));
+  await putMany('samples', fresh(data.samples));
+  await putMany('pages', rows(data.pages, 'url'));
+  await putMany('findings', rows(data.findings, 'id'));
+  await putMany('requests', fresh(data.requests).sort((a, b) => a.ts - b.ts)); // exported newest first; ids must grow with time
+  await putMany('storage', rows(data.storage, 'id'));
+  await putMany('history', fresh(data.history));
+  await putMany('wsframes', fresh(data.wsframes));
+  if (data.graphql?.key) await put('meta', { ...data.graphql, key: `graphql:${origin}`, origin });
+  if (chat) await put('chats', chat);
+  return origin;
 }

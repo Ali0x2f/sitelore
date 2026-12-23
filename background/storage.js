@@ -30,6 +30,19 @@ function buildEntry(origin, area, scope, key, raw, old, extra = {}) {
   };
 }
 
+// Cookie and web-storage snapshots of one site run one after the other: each reads the stored
+// entries, changes its own part and recounts, so overlapping runs would undo each other.
+const queues = new Map();
+function inTurn(origin, fn) {
+  const p = (queues.get(origin) || Promise.resolve()).then(fn, fn);
+  const settled = p.catch(() => {}).then(() => { if (queues.get(origin) === settled) queues.delete(origin); });
+  queues.set(origin, settled);
+  return p;
+}
+
+/** Cancel a pending cookie snapshot (after wipe/import). */
+export function forget(origin) { clearTimeout(timers.get(origin)); timers.delete(origin); }
+
 async function finalize(origin, entries) {
   const site = await pipeline.getSite(origin);
   const live = entries.filter((e) => e.present !== false);
@@ -48,8 +61,12 @@ async function finalize(origin, entries) {
 }
 
 /** From content.js: a full snapshot of local/session storage for one frame scope. */
-export async function ingestSnapshot({ scope, local = {}, session = {}, idb = [], sender }) {
-  const origin = originOf(sender?.tab?.url);
+export function ingestSnapshot(ctx) {
+  const origin = originOf(ctx.sender?.tab?.url);
+  return inTurn(origin, () => saveSnapshot({ ...ctx, origin }));
+}
+
+async function saveSnapshot({ origin, scope, local = {}, session = {}, idb = [] }) {
   if (!origin || !(await isEnabled(origin))) return { ignored: true };
   scope = originOf(scope) || origin;
   const existing = await kb.byIndex('storage', 'origin', origin);
@@ -75,7 +92,9 @@ export async function ingestSnapshot({ scope, local = {}, session = {}, idb = []
 }
 
 /** Snapshot every cookie relevant to the site: first party, partitioned, and contacted third parties. */
-export async function captureCookies({ origin }) {
+export function captureCookies({ origin }) { return inTurn(origin, () => saveCookies(origin)); }
+
+async function saveCookies(origin) {
   if (!origin || !(await isEnabled(origin))) return { ignored: true };
   const top = safeUrl(origin);
   const topSite = siteOf(top.hostname);
@@ -141,13 +160,14 @@ browser.cookies.onChanged.addListener(({ cookie }) => {
 });
 
 export async function getStorage({ origin }) {
-  const [entries, site] = await Promise.all([kb.byIndex('storage', 'origin', origin), pipeline.getSite(origin)]);
-  return { entries, idb: site.idb || {}, stats: site.storageStats || null };
+  const [entries, site] = await Promise.all([kb.byIndex('storage', 'origin', origin), kb.get('sites', origin)]);
+  return { entries, idb: site?.idb || {}, stats: site?.storageStats || null };
 }
 
 /** Manual refresh: cookies now + ask open tabs of the site to resend their web storage. */
 export async function refreshStorage({ origin }) {
   const r = await captureCookies({ origin });
+  if (r.ignored) return { ...r, message: 'Capture is off for this site. Turn it on to read cookies and storage again.' };
   const tabs = await browser.tabs.query({});
   for (const t of tabs) if (originOf(t.url) === origin) browser.tabs.sendMessage(t.id, { type: 'rescan' }).catch(() => {});
   return { ...r, message: `Captured ${r.cookies ?? 0} cookies · web storage refresh requested from open tabs` };

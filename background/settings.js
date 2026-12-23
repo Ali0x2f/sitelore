@@ -1,5 +1,6 @@
 // Settings live in browser.storage.local (never exported with the KB).
 export const DEFAULTS = {
+  uiMode: 'simple',           // dashboard opens in the plain-language view; 'expert' shows every tab
   captureAll: false,          // capture on every site, not only enabled ones
   enabledSites: [],           // origins with capture switched on
   bodyCapBytes: 2 * 1024 * 1024,
@@ -23,7 +24,7 @@ export const DEFAULTS = {
       deepseek:  { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: '' },
       gemini:    { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', apiKey: '' },
       openai:    { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: '' },
-      anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5', apiKey: '' },
+      anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-6', apiKey: '' },
     },
   },
 };

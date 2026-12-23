@@ -5,7 +5,7 @@ import { classify, fingerprint } from '../lib/classify.js';
 import { templateUrl, graphqlOperation } from '../lib/template.js';
 import { infer, merge, schemaHash } from '../lib/schema.js';
 import { hash, safeUrl, tryParseJSON, tryParseNDJSON, truncate } from '../lib/util.js';
-import { redactUrl } from '../lib/redact.js';
+import { redactUrl, scrubTyped } from '../lib/redact.js';
 import { getSettings } from './settings.js';
 
 const STATIC = new Set(['image', 'font', 'media', 'style']);
@@ -14,7 +14,7 @@ const FLUSH_MS = 1500;
 
 const sites = new Map();      // origin -> site (cached)
 const endpoints = new Map();  // endpointId -> endpoint (cached)
-const loadedOrigins = new Set();
+const loading = new Map();    // origin -> promise that settles once the stored records are in memory
 const dirtySites = new Set();
 const dirtyEndpoints = new Set();
 let requestBuffer = [];
@@ -32,9 +32,14 @@ export function endpointId(origin, method, template) {
   return 'e' + hash(`${origin} ${method} ${template}`);
 }
 
-async function ensureLoaded(origin) {
-  if (loadedOrigins.has(origin)) return;
-  loadedOrigins.add(origin);
+/** Callers that arrive while the first load is running wait for it: creating a blank record in the
+ *  meantime would overwrite the stored one. */
+function ensureLoaded(origin) {
+  if (!loading.has(origin)) loading.set(origin, load(origin).catch((e) => { loading.delete(origin); throw e; }));
+  return loading.get(origin);
+}
+
+async function load(origin) {
   const [site, eps] = await Promise.all([kb.get('sites', origin), kb.byIndex('endpoints', 'origin', origin)]);
   if (site && !sites.has(origin)) sites.set(origin, site);
   for (const e of eps) if (!endpoints.has(e.id)) endpoints.set(e.id, e);
@@ -45,6 +50,13 @@ async function ensureLoaded(origin) {
 export function liveOf(origin) {
   if (!live.has(origin)) live.set(origin, { total: 0, byCategory: {}, endpoints: 0, bodies: 0 });
   return live.get(origin);
+}
+
+/** Is there a record for this site? (Never creates one.) */
+export async function hasSite(origin) {
+  if (!origin) return false;
+  await ensureLoaded(origin);
+  return sites.has(origin);
 }
 
 export async function getSite(origin) {
@@ -65,7 +77,9 @@ export function getCachedEndpoint(id) { return endpoints.get(id); }
 export function putCachedEndpoint(ep) { endpoints.set(ep.id, ep); dirtyEndpoints.add(ep.id); scheduleFlush(); }
 
 function addTech(site, list, evidence) {
+  const known = new Set(Object.keys(site.tech).map((k) => k.toLowerCase()));
   for (const { name, kind } of list) {
+    if (known.has(name.toLowerCase())) continue; // "nginx" when "Nginx" is already listed
     if (!site.tech[name]) { site.tech[name] = { kind, evidence: truncate(evidence, 120), first: Date.now() }; }
   }
 }
@@ -126,6 +140,7 @@ export function absorbJSON(ep, json, { url, status, rawText, requestBody, trunca
 export async function ingest(rec) {
   const settings = await getSettings();
   const origin = rec.origin;
+  rec.requestBody = scrubTyped(rec.requestBody);
   const site = await getSite(origin);
   const graphqlOp = /graphql|gql/i.test(rec.url) || /"query"\s*:/.test(rec.requestBody || '')
     ? graphqlOperation(rec.url, rec.requestBody) : null;
@@ -145,7 +160,7 @@ export async function ingest(rec) {
   if (rec.setCookies?.length && !thirdParty) {
     for (const c of rec.setCookies) if (!site.cookies.includes(c) && site.cookies.length < 100) site.cookies.push(c);
   }
-  if (rec.type === 'main_frame' && rec.resHeaders) {
+  if (rec.type === 'main_frame' && rec.resHeaders && !rec.isHop && (!rec.status || rec.status < 300 || rec.status === 304)) {
     const sec = {};
     for (const k of ['content-security-policy', 'strict-transport-security', 'x-frame-options', 'access-control-allow-origin'])
       sec[k] = rec.resHeaders[k] ? truncate(rec.resHeaders[k], 200) : null;
@@ -221,8 +236,16 @@ function scheduleFlush() {
   flushTimer = setTimeout(flush, FLUSH_MS);
 }
 
-export async function flush() {
+// One flush at a time, so a wipe can wait for the write that is under way.
+let writing = Promise.resolve();
+export function flush() {
+  clearTimeout(flushTimer);
   flushTimer = null;
+  writing = writing.then(write, write);
+  return writing;
+}
+
+async function write() {
   const reqs = requestBuffer; requestBuffer = [];
   const samples = sampleBuffer; sampleBuffer = [];
   const eps = [...dirtyEndpoints].map((id) => endpoints.get(id)).filter(Boolean); dirtyEndpoints.clear();
@@ -242,12 +265,15 @@ export async function flush() {
   for (const o of touched) notify(o);
 }
 
-/** Drop in-memory caches for a site (after wipe/import). */
+/** Drop everything held in memory for a site (before and after wipe/import), unwritten rows included. */
 export function forget(origin) {
-  loadedOrigins.delete(origin);
+  requestBuffer = requestBuffer.filter((r) => r.origin !== origin);
+  sampleBuffer = sampleBuffer.filter((s) => s.origin !== origin);
+  dirtySites.delete(origin);
+  loading.delete(origin);
   sites.delete(origin);
   live.delete(origin);
-  for (const [id, e] of endpoints) if (e.origin === origin) endpoints.delete(id);
+  for (const [id, e] of endpoints) if (e.origin === origin) { endpoints.delete(id); dirtyEndpoints.delete(id); }
 }
 
 export async function allEndpoints(origin) {

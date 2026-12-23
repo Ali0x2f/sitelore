@@ -1,0 +1,179 @@
+// Regression tests for the background modules, run on a fake IndexedDB and a mocked browser.*.
+import 'fake-indexeddb/auto';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// the background's long timers (sweeps, history) must not keep the test process alive
+const { setInterval: every, setTimeout: later } = globalThis;
+globalThis.setInterval = (...a) => every(...a).unref();
+globalThis.setTimeout = (fn, ms, ...a) => { const t = later(fn, ms, ...a); return ms > 5000 ? t.unref() : t; };
+
+const ev = () => { const fns = []; return { addListener: (f) => fns.push(f), removeListener() {}, fire: (...a) => fns.map((f) => f(...a)) }; };
+const store = {};
+const changed = ev();
+const filters = new Map();
+let cookieQueries = [];
+globalThis.browser = {
+  storage: { local: {
+    get: async (k) => (k in store ? { [k]: structuredClone(store[k]) } : {}),
+    set: async (o) => { for (const [k, v] of Object.entries(o)) { const old = store[k]; store[k] = structuredClone(v); changed.fire({ [k]: { oldValue: old, newValue: v } }, 'local'); } },
+  }, onChanged: changed },
+  runtime: { onMessage: ev(), sendMessage: async () => {}, getURL: (p) => 'moz-extension://x/' + p },
+  tabs: { query: async () => [], onActivated: ev(), onUpdated: ev(), onRemoved: ev(), sendMessage: async () => {} },
+  cookies: { getAll: async (q) => { cookieQueries.push(q); return []; }, onChanged: ev() },
+  permissions: { contains: async () => false },
+  webRequest: { onBeforeRequest: ev(), onSendHeaders: ev(), onHeadersReceived: ev(), onBeforeRedirect: ev(), onCompleted: ev(), onErrorOccurred: ev(),
+    filterResponseData: (id) => { const f = { write() {}, close() {}, disconnect() {} }; filters.set(id, f); return f; } },
+};
+const kb = await import('../background/kb.js');
+const pipeline = await import('../background/pipeline.js');
+const capture = await import('../background/capture.js');
+const discover = await import('../background/discover.js');
+const history = await import('../background/history.js');
+const websocket = await import('../background/websocket.js');
+const { saveSettings } = await import('../background/settings.js');
+const wr = browser.webRequest;
+const rec = (origin, path, extra = {}) => ({ origin, topHost: new URL(origin).hostname, pageUrl: origin + '/', url: origin + path, method: 'GET', type: 'xmlhttprequest', status: 200, contentType: 'application/json', ts: Date.now(), redirects: [], ...extra });
+const now = () => performance.timeOrigin + performance.now();
+
+test('requests arriving together after a restart do not wipe the saved site', async () => {
+  const origin = 'https://saved.example';
+  await kb.put('sites', { origin, firstSeen: 1, lastSeen: 2, requestCount: 500, hosts: {}, tech: { Old: { kind: 'cms' } }, assets: {}, categories: {}, cookies: [], securityHeaders: {}, usage: {} });
+  const id = pipeline.endpointId(origin, 'GET', '/api/a');
+  await kb.put('endpoints', { id, origin, method: 'GET', template: '/api/a', category: 'api', hits: 40, statuses: {}, contentTypes: [], examples: [], sources: ['network'], auth: [], reqHeaderNames: [], pages: [], schema: null, schemaHash: '' });
+  await Promise.all([pipeline.ingest(rec(origin, '/api/a')), pipeline.ingest(rec(origin, '/api/a')), pipeline.ingest(rec(origin, '/api/b'))]);
+  await pipeline.flush();
+  const site = await kb.get('sites', origin);
+  assert.equal(site.requestCount, 503);
+  assert.ok(site.tech.Old);
+  assert.equal((await kb.get('endpoints', id)).hits, 42);
+});
+
+test('deleting a site also drops what was waiting to be written', async () => {
+  const origin = 'https://wiped.example';
+  await pipeline.ingest(rec(origin, '/api/a', { body: '{"a":1}' }));
+  await kb.wipeSite(origin);
+  pipeline.forget(origin);
+  await pipeline.flush();
+  assert.equal(await kb.get('sites', origin), undefined);
+  assert.equal(await kb.countByIndex('requests', 'origin', origin), 0);
+  assert.equal(await kb.countByIndex('samples', 'origin', origin), 0);
+  await history.checkpoint({ origin }); // a timer armed before the wipe
+  await pipeline.flush();
+  assert.equal(await kb.get('sites', origin), undefined);
+});
+
+test('importing the same file twice does not duplicate rows', async () => {
+  const origin = 'https://import.example';
+  await pipeline.ingest(rec(origin, '/api/a', { body: '{"a":1}' }));
+  await pipeline.flush();
+  const data = await kb.exportSite(origin);
+  await kb.importSite(data);
+  await kb.importSite(data);
+  assert.equal(await kb.countByIndex('requests', 'origin', origin), 1);
+  assert.equal(await kb.countByIndex('samples', 'origin', origin), 1);
+  await assert.rejects(kb.importSite({ format: 'sitelore-kb', site: { origin: 'javascript:1' } }), /valid site/);
+});
+
+test('typed passwords are never stored; sensitive values are masked in exports', async () => {
+  const origin = 'https://login.example';
+  await pipeline.ingest(rec(origin, '/api/login', { method: 'POST', requestBody: '{"user":"ada","password":"hunter2-x"}', body: '{"access_token":"tok_live_abcdefgh","name":"Ada"}' }));
+  await pipeline.ingest(rec(origin, '/form', { method: 'POST', requestBody: 'user=ada&passwd=hunter2-y', body: '{"ok":true}' }));
+  await pipeline.flush();
+  const raw = JSON.stringify([await kb.byIndex('samples', 'origin', origin), await kb.byIndex('endpoints', 'origin', origin)]);
+  assert.doesNotMatch(raw, /hunter2/);
+  assert.match(raw, /ada/);
+  const exp = JSON.stringify(await kb.exportSite(origin));
+  assert.doesNotMatch(exp, /tok_live_abcdefgh/);
+  assert.match(exp, /access_token/);
+  assert.match(exp, /Ada/);
+});
+
+const records = [];
+capture.startCapture({ onRecord: (r) => records.push(r) });
+await saveSettings({ enabledSites: ['https://site.example'] });
+const begin = (o) => wr.onBeforeRequest.fire({ tabId: 1, frameId: 0, method: 'GET', type: 'xmlhttprequest', timeStamp: now(), ...o });
+
+test('a download from another host does not redirect later requests to the wrong site', () => {
+  records.length = 0;
+  begin({ requestId: 'd1', type: 'main_frame', url: 'https://site.example/' });
+  begin({ requestId: 'd2', type: 'main_frame', url: 'https://files.other.example/big.zip' }); // the page stays open
+  begin({ requestId: 'd3', url: 'https://site.example/api/x', documentUrl: 'https://site.example/' });
+  wr.onHeadersReceived.fire({ requestId: 'd3', statusCode: 204, responseHeaders: [] });
+  wr.onCompleted.fire({ requestId: 'd3', statusCode: 204, timeStamp: now(), url: 'https://site.example/api/x' });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].origin, 'https://site.example');
+});
+
+test('every redirect hop is recorded and the chain is kept', () => {
+  records.length = 0;
+  const doc = { documentUrl: 'https://site.example/' };
+  begin({ requestId: 'r1', url: 'https://site.example/go', ...doc });
+  wr.onHeadersReceived.fire({ requestId: 'r1', statusCode: 302, responseHeaders: [] });
+  wr.onBeforeRedirect.fire({ requestId: 'r1', url: 'https://site.example/go', redirectUrl: 'https://a.example/', statusCode: 302, timeStamp: now() });
+  begin({ requestId: 'r1', url: 'https://a.example/', ...doc });
+  wr.onHeadersReceived.fire({ requestId: 'r1', statusCode: 204, responseHeaders: [] });
+  wr.onCompleted.fire({ requestId: 'r1', statusCode: 204, timeStamp: now(), url: 'https://a.example/' });
+  assert.deepEqual(records.map((r) => [r.url, r.status, r.redirects.length]), [['https://site.example/go', 302, 1], ['https://a.example/', 204, 1]]);
+});
+
+test('streams that stay open are recorded instead of being forgotten', () => {
+  records.length = 0;
+  begin({ requestId: 's1', url: 'https://site.example/events', documentUrl: 'https://site.example/', timeStamp: now() - 200000 });
+  wr.onHeadersReceived.fire({ requestId: 's1', statusCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/event-stream' }] });
+  capture.sweepPending();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].status, 200);
+});
+
+const withFetch = async (fn, run) => { const real = globalThis.fetch; globalThis.fetch = fn; try { return await run(); } finally { globalThis.fetch = real; } };
+const reply = (body, type, status = 200, url = '') => { const r = new Response(body, { status, headers: { 'content-type': type } }); Object.defineProperty(r, 'url', { value: url }); return r; };
+
+test('scanning twice keeps the findings of the first scan', async () => {
+  const origin = 'https://scan.example';
+  await kb.put('pages', { url: origin + '/', origin, template: '/', scripts: [origin + '/app.js'] });
+  const js = 'fetch("/api/admin/export");\n//# sourceMappingURL=http://[bad';
+  await withFetch(async (u) => (String(u).endsWith('app.js') ? reply(js, 'application/javascript', 200, u) : reply('', 'text/plain', 404, u)), async () => {
+    const a = await discover.scanJS({ origin });
+    const b = await discover.scanJS({ origin });
+    assert.ok(a.findings >= 1);
+    assert.equal(b.findings, a.findings);
+  });
+});
+
+test('probing stores only paths that exist, and is not fooled by catch-all pages', async () => {
+  const origin = 'https://spa.example';
+  await saveSettings({ activeProbing: true, probeDelayMs: 0 });
+  await withFetch(async (u) => (String(u).endsWith('/openapi.json') ? reply('{"openapi":"3.0.0"}', 'application/json', 200, u)
+    : String(u).endsWith('/api-docs') ? reply('no', 'text/html', 404, u) : reply('<html><title>App</title></html>', 'text/html', 200, u)), async () => {
+    const r = await discover.probe({ origin });
+    assert.equal(r.hits, 1);
+  });
+  const eps = (await kb.byIndex('endpoints', 'origin', origin)).map((e) => e.template);
+  assert.deepEqual(eps, ['/openapi.json']);
+});
+
+test('technologies are not listed twice when only the case differs', async () => {
+  const origin = 'https://tech.example';
+  const site = await pipeline.getSite(origin);
+  site.tech.Nginx = { kind: 'Web servers' };
+  await pipeline.ingest(rec(origin, '/api/a', { resHeaders: { server: 'nginx' } }));
+  assert.deepEqual(Object.keys(site.tech), ['Nginx']);
+});
+
+test('frames dropped by the rate limit are counted once', async () => {
+  const origin = 'https://site.example';
+  const sender = { tab: { id: 5, url: origin + '/' }, frameId: 0 };
+  await websocket.handleFrames({ sockets: [{ s: 'a', url: 'wss://site.example/live' }], frames: [{ s: 'a', dir: 'in', ts: 1, size: 9, dropped: true }, { s: 'a', dir: 'in', ts: 2, size: 5, dropped: true }], sender });
+  const ep = (await pipeline.allEndpoints(origin)).find((e) => e.category === 'websocket');
+  assert.equal(ep.ws.in, 2);
+  assert.equal(ep.ws.bytesIn, 14);
+  assert.equal(ep.ws.dropped, 2);
+  assert.deepEqual(Object.keys(ep.ws.messages), []);
+});
+
+test('a site that never goes quiet still gets history snapshots', () => {
+  const t0 = 1_000_000;
+  assert.equal(history.nextWait({ now: t0, armedAt: t0, lastRun: 0 }), 45000);
+  assert.ok(history.nextWait({ now: t0 + 595000, armedAt: t0, lastRun: 0 }) <= 5000);
+});

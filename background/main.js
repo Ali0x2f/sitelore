@@ -3,7 +3,7 @@ import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { startCapture } from './capture.js';
 import { getSettings, saveSettings, isEnabled, setEnabled } from './settings.js';
-import { originOf } from '../lib/util.js';
+import { originOf, safeUrl } from '../lib/util.js';
 import { handlePageInfo } from './inline.js';
 import * as analyzer from './analyzer.js';
 import * as discover from './discover.js';
@@ -13,10 +13,21 @@ import * as history from './history.js';
 import * as tech from './tech.js';
 import * as websocket from './websocket.js';
 import * as graphql from './graphql.js';
-import { redactString } from '../lib/redact.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
+
+// Work on a site needs a record of it; asking for an uncaptured one must not create an empty entry.
+const NOTHING_YET = 'Nothing is captured for this site yet. Turn capture on and reload the page first.';
+const needsSite = (fn) => async (ctx) => {
+  if (!(await pipeline.hasSite(ctx.origin))) throw new Error(NOTHING_YET);
+  return fn(ctx);
+};
+
+/** Drop everything held in memory for a site, timers and unwritten rows included. */
+function forgetSite(origin) {
+  for (const m of [pipeline, storage, sketchy, tech, history, websocket]) m.forget(origin);
+}
 
 export const handlers = {
   async getStatus({ origin }) {
@@ -46,37 +57,45 @@ export const handlers = {
   getSamples: ({ endpointId }) => kb.byIndex('samples', 'endpointId', endpointId),
   getFindings: ({ origin }) => kb.byIndex('findings', 'origin', origin),
   getPages: ({ origin }) => kb.byIndex('pages', 'origin', origin),
-  exportSite: async ({ origin }) => kb.exportSite(origin, { ...(await storage.exportOptions()), mask: maskValue, redact: redactString }),
+  exportSite: async ({ origin }) => { await pipeline.flush(); return kb.exportSite(origin, { ...(await storage.exportOptions()), mask: maskValue }); },
   storageSnapshot: (ctx) => storage.ingestSnapshot(ctx),
   getStorage: (ctx) => storage.getStorage(ctx),
   refreshStorage: (ctx) => storage.refreshStorage(ctx),
   async importSite({ data }) {
+    const target = data?.site?.origin;
+    if (target) { forgetSite(target); await pipeline.flush(); }
     const origin = await kb.importSite(data);
-    if (origin) pipeline.forget(origin);
+    forgetSite(origin);
     return { origin };
   },
   async wipeSite({ origin }) {
+    // capture stops too, otherwise an open tab would start filling the site again at once
+    const { enabledSites, captureAll } = await getSettings();
+    if (enabledSites.includes(origin)) await setEnabled(origin, false);
+    forgetSite(origin);
+    await pipeline.flush();
     await kb.wipeSite(origin);
-    pipeline.forget(origin);
-    return { ok: true };
+    forgetSite(origin);
+    return { ok: true, message: `Deleted everything stored for ${origin}.${captureAll ? ' "Capture on every site" is on, so visiting it records it again.' : ''}` };
   },
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),
+  setUiMode: ({ mode }) => saveSettings({ uiMode: mode === 'expert' ? 'expert' : 'simple' }),
   pageInfo: (ctx) => handlePageInfo(ctx),
-  scanJS: (ctx) => discover.scanJS(ctx),
-  probe: (ctx) => discover.probe(ctx),
-  findHidden: (ctx) => discover.findHidden(ctx),
+  scanJS: needsSite(discover.scanJS),
+  probe: needsSite(discover.probe),
+  findHidden: needsSite(discover.findHidden),
   watchEvents: (ctx) => sketchy.handleWatch(ctx),
-  detectSketchy: (ctx) => sketchy.detect(ctx),
+  detectSketchy: needsSite(sketchy.detect),
   getSketchy: (ctx) => sketchy.getSketchy(ctx),
   aiStatus: async () => ({ enabled: await analyzer.aiEnabled() }),
-  estimate: (ctx) => analyzer.estimate(ctx),
-  analyze: (ctx) => analyzer.analyze(ctx),
-  chat: (ctx) => analyzer.chat(ctx),
+  estimate: needsSite(analyzer.estimate),
+  analyze: needsSite(analyzer.analyze),
+  chat: needsSite(analyzer.chat),
   async clearLLMCache() { const db = await kb.openDB(); await new Promise((res, rej) => { const r = db.transaction('llmcache', 'readwrite').objectStore('llmcache').clear(); r.onsuccess = res; r.onerror = () => rej(r.error); }); return { ok: true }; },
   techSpec: (ctx) => tech.getSpec(ctx),
   pageTech: (ctx) => tech.handlePageTech(ctx),
-  detectTech: (ctx) => tech.detectNow(ctx),
+  detectTech: needsSite(tech.detectNow),
   techDbStatus: () => tech.status(),
   updateTechDb: () => tech.updateDb(),
   techGlance: ({ tabId }) => tech.glance({ tabId }),
@@ -94,8 +113,14 @@ export const handlers = {
   async testProvider({ name, cfg }) { return testProvider(name, cfg); },
   listProviders: () => Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, needsKey: v.needsKey }])),
   async openDashboard({ origin }) {
-    const url = browser.runtime.getURL('dashboard/dashboard.html') + (origin ? `#${encodeURIComponent(origin)}` : '');
-    await browser.tabs.create({ url });
+    const base = browser.runtime.getURL('dashboard/dashboard.html');
+    const url = base + (origin ? `#${encodeURIComponent(origin)}` : '');
+    // reuse the dashboard that is already open instead of piling up tabs
+    const open = (await browser.tabs.query({})).find((t) => t.url?.startsWith(base));
+    if (open && browser.tabs.update) {
+      await browser.tabs.update(open.id, { url, active: true });
+      await browser.windows?.update(open.windowId, { focused: true }).catch(() => {});
+    } else await browser.tabs.create({ url });
     return { ok: true };
   },
 };
@@ -103,9 +128,12 @@ export const handlers = {
 /** Later modules register extra handlers here. */
 export function register(extra) { Object.assign(handlers, extra); }
 
+// Web pages only ever reach us through our content scripts, and those send nothing but these.
+const FROM_PAGES = new Set(['pageInfo', 'storageSnapshot', 'watchEvents', 'techSpec', 'pageTech', 'wsFrames']);
 browser.runtime.onMessage.addListener((msg, sender) => {
-  const fn = handlers[msg?.type];
+  const fn = Object.hasOwn(handlers, msg?.type) ? handlers[msg.type] : null;
   if (!fn) return undefined;
+  if (/^https?:$/.test(safeUrl(sender?.url)?.protocol || '') && !FROM_PAGES.has(msg.type)) return undefined;
   const ctx = { ...msg, sender, senderOrigin: sender?.tab?.url ? originOf(sender.tab.url) : null };
   return Promise.resolve()
     .then(() => fn(ctx))
@@ -114,13 +142,18 @@ browser.runtime.onMessage.addListener((msg, sender) => {
 
 // live update broadcasts (throttled per origin)
 const lastPing = new Map();
+const nextPing = new Map();
+function ping(origin) {
+  lastPing.set(origin, Date.now());
+  browser.runtime.sendMessage({ type: 'kbUpdated', origin }).catch(() => {});
+  updateBadge().catch(() => {});
+}
 pipeline.onUpdate((origin) => {
   history.noteActivity(origin);
-  const now = Date.now();
-  if (now - (lastPing.get(origin) || 0) < 1000) return;
-  lastPing.set(origin, now);
-  browser.runtime.sendMessage({ type: 'kbUpdated', origin }).catch(() => {});
-  updateBadge();
+  const wait = (lastPing.get(origin) || 0) + 1000 - Date.now();
+  if (wait <= 0) ping(origin);
+  // the last update of a burst is announced too, or views would stay one step behind
+  else if (!nextPing.has(origin)) nextPing.set(origin, setTimeout(() => { nextPing.delete(origin); ping(origin); }, wait));
 });
 
 async function updateBadge() {
