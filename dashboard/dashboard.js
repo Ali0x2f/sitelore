@@ -1,17 +1,73 @@
-import { send, h, timeAgo, loreBanner } from '../ui/api.js';
+import { send, h, timeAgo, loreBanner, fill } from '../ui/api.js';
 import { groupKey } from '../lib/compact.js';
 import { sketch, keyPaths } from '../lib/schema.js';
-import { formatBytes, truncate } from '../lib/util.js';
+import { formatBytes, truncate, shellQuote, originOf } from '../lib/util.js';
 import { markdownReport } from '../lib/report.js';
 import { toOpenAPI, toPostman } from '../lib/openapi.js';
 import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 import { maskValue } from '../lib/storage.js';
 import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.js';
 import { techCategory } from '../lib/techdb.js';
+import { summarize, summaryMarkdown } from '../lib/summary.js';
+import { findingInfo, SEVERITY_LABEL, SEVERITY_RANK } from '../lib/findings.js';
+import { simpleView } from './simple.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
-const state = { gql: { sel: null, filter: '', unused: false, url: '', headers: '', builder: null, result: null }, wsSel: null, wsDir: 'all', wsType: '', wsFilter: '', origin: null, tab: 'overview', sites: [], site: null, endpoints: [], filter: '', reqFilter: '', catFilter: '', epView: 'tree', aiOn: false, stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', hist: null };
+// Everything typed or selected for one site. Reset when another site is opened, so filters,
+// queries and above all typed request headers never carry over.
+const freshSite = () => ({
+  site: null, endpoints: [], hist: null, captureOn: false, captureAll: false, showAll: false,
+  filter: '', reqFilter: '', catFilter: '', stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', fndFilter: '', fndSev: 'all',
+  wsSel: null, wsDir: 'all', wsType: '', wsFilter: '',
+  gql: { sel: null, filter: '', unused: false, url: '', headers: '', builder: null, result: null },
+});
+const state = { origin: null, mode: 'simple', prefMode: 'simple', tab: 'overview', sites: [], epView: 'tree', aiOn: false, ...freshSite() };
+
+/** Site data, fetched once and reused until the next refresh, so filtering doesn't hit the database. */
+const cache = new Map();
+function load(type, payload = {}) {
+  const msg = { origin: state.origin, ...payload };
+  const key = type + JSON.stringify(msg);
+  if (!cache.has(key)) cache.set(key, send(type, msg).catch((e) => { cache.delete(key); throw e; }));
+  return cache.get(key);
+}
+function reload() { cache.clear(); return renderView(); }
+
+// ---------------------------------------------------------------- where we are: #<origin>[/<tab>]
+const TABS = [...document.querySelectorAll('#tabs button')].map((b) => b.dataset.tab);
+const currentView = () => (state.mode === 'simple' ? 'simple' : state.tab);
+
+function parseRoute() {
+  const [o, tab] = location.hash.slice(1).split('/');
+  let origin = null;
+  try { origin = originOf(decodeURIComponent(o)); } catch { /* malformed link */ }
+  return { origin, tab: TABS.includes(tab) ? tab : null };
+}
+const routeOf = (origin, tab) => (origin ? `#${encodeURIComponent(origin)}${tab ? `/${tab}` : ''}` : '');
+
+/** Go to a site and view. Naming a tab opens the Expert view; Back returns to where you were. */
+function routeTo(origin, tab = null) {
+  const hash = routeOf(origin, tab);
+  if (location.hash === hash) return applyRoute();
+  if (hash) location.hash = hash; // applied by the hashchange listener
+  else { history.pushState(null, '', location.pathname + location.search); return applyRoute(); }
+  return undefined;
+}
+async function applyRoute() {
+  const { origin, tab } = parseRoute();
+  state.mode = tab ? 'expert' : state.prefMode;
+  if (tab) state.tab = tab;
+  if (origin !== state.origin) await selectSite(origin);
+  else { renderSites(); await renderView(); }
+}
+const go = (tab) => routeTo(state.origin, tab);
+
+function setMode(mode) {
+  state.prefMode = mode;
+  send('setUiMode', { mode }).catch(() => {});
+  routeTo(state.origin, mode === 'expert' && state.origin ? state.tab : null);
+}
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -20,40 +76,85 @@ async function loadSites() {
 }
 
 function renderSites() {
-  const q = $('siteFilter').value.toLowerCase();
-  $('sites').replaceChildren(...state.sites.filter((s) => s.origin.toLowerCase().includes(q)).map((s) =>
-    h('a', { href: '#' + encodeURIComponent(s.origin), class: s.origin === state.origin ? 'on' : '' },
+  const q = $('siteFilter').value.trim().toLowerCase();
+  const list = state.sites.filter((s) => s.origin.toLowerCase().includes(q));
+  fill($('sites'), ...list.map((s) =>
+    h('a', { href: routeOf(s.origin, state.mode === 'expert' ? state.tab : null), class: s.origin === state.origin ? 'on' : '', 'aria-current': s.origin === state.origin ? 'page' : null },
       s.origin.replace(/^https?:\/\//, ''),
-      h('small', {}, `${s.requestCount} req · ${timeAgo(s.lastSeen)}${s.analyzed ? ' · AI' : ''}`))));
-  if (!state.sites.length) $('sites').append(h('div', { class: 'muted' }, 'No sites yet. Open the popup on a site and switch capture on.'));
+      h('small', {}, `${(s.requestCount || 0).toLocaleString()} requests · ${timeAgo(s.lastSeen)}${s.analyzed ? ' · AI' : ''}`))));
+  if (!list.length) $('sites').append(h('div', { class: 'muted' }, state.sites.length ? 'No site matches.' : 'No sites yet. Open a website, click the SiteLore button in the toolbar and choose Capture & reload.'));
 }
 
 async function selectSite(origin) {
   state.origin = origin;
+  Object.assign(state, freshSite());
+  cache.clear();
+  closeDrawer();
+  $('progress').hidden = true;
   renderSites();
-  if (!origin) { $('siteTitle').textContent = 'Pick a site'; $('view').replaceChildren(emptyState()); return; }
+  if (!origin) { renderHeader(); await renderView(); return; }
   await refresh();
 }
 
-async function refresh() {
+let refreshSeq = 0;
+async function refresh({ render = true } = {}) {
   if (!state.origin) return;
-  const [site, endpoints, hist] = await Promise.all([send('getSite', { origin: state.origin }), send('getEndpoints', { origin: state.origin }), send('historySummary', { origin: state.origin }).catch(() => null)]);
-  state.site = site; state.endpoints = endpoints || []; state.hist = hist;
-  $('siteTitle').textContent = state.origin;
-  const tech = Object.keys(site?.tech || {});
-  $('siteMeta').textContent = site ? `${site.requestCount} requests · ${state.endpoints.length} endpoints · seen ${timeAgo(site.lastSeen)}${tech.length ? ' · ' + tech.slice(0, 6).join(', ') : ''}` : 'No data yet';
-  await renderView();
+  const { origin } = state;
+  const seq = ++refreshSeq;
+  cache.clear();
+  try {
+    const [status, endpoints, findings] = await Promise.all([load('getStatus'), load('getEndpoints'), load('getFindings')]);
+    if (seq !== refreshSeq || origin !== state.origin) return; // a newer refresh or another site took over
+    Object.assign(state, { site: status.site || null, endpoints: endpoints || [], hist: status.history, captureOn: status.enabled, captureAll: status.captureAll });
+    renderHeader(findings || []);
+  } catch (e) { showProgress(1, 1, '⚠ ' + e.message); }
+  if (render) await renderView();
+}
+
+function renderHeader(findings = []) {
+  const { site, origin } = state;
+  document.title = origin ? `${origin.replace(/^https?:\/\//, '')} · SiteLore` : 'SiteLore · the lore of the web';
+  $('siteTitle').textContent = origin ? origin.replace(/^https?:\/\//, '') : 'Pick a site';
+  $('siteTitle').title = origin || '';
+  $('siteMeta').textContent = !origin ? '' : site ? `${(site.requestCount || 0).toLocaleString()} requests · ${state.endpoints.length} endpoints · last seen ${timeAgo(site.lastSeen)}` : 'Nothing captured yet';
+  $('captureToggle').checked = state.captureOn;
+  $('captureToggle').disabled = !origin || state.captureAll;
+  $('captureText').textContent = state.captureOn ? 'Capturing' : 'Capture off';
+  $('captureText').className = state.captureOn ? 'ok' : 'muted';
+  document.querySelector('.capture').title = state.captureAll ? 'Capture on every site is switched on in Settings' : 'Record this site’s traffic while you browse it';
+  for (const id of ['checkBtn', 'scanBtn', 'huntBtn', 'sketchBtn', 'wipeBtn']) $(id).disabled = !site;
+  $('probeBtn').disabled = !site || !state.probing;
+  $('probeNote').textContent = state.probing ? 'Sends GET requests to the site, after you confirm' : 'Off. Switch it on in Settings, for sites you may test';
+  $('analyzeBtn').disabled = !site;
+  $('analyzeNote').textContent = state.aiOn ? 'Plain-English notes on new or changed endpoints' : 'Off. Optional: choose a provider in Settings';
+  document.querySelectorAll('#exportMenu [data-export]').forEach((b) => { b.disabled = !site; });
+  const counts = { endpoints: state.endpoints.length, sockets: state.endpoints.filter((e) => e.category === 'websocket').length, findings: findings.filter((f) => f.source !== 'sketchy' && f.severity !== 'info').length, sketchy: findings.filter((f) => f.source === 'sketchy').length };
+  for (const b of document.querySelectorAll('#tabs button')) {
+    b.querySelector('.count')?.remove();
+    if (counts[b.dataset.tab]) b.append(h('span', { class: 'count' }, counts[b.dataset.tab]));
+  }
 }
 
 function emptyState() {
+  if (state.sites.length && !state.origin) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Pick a site'), h('p', {}, 'Choose one of your captured sites on the left.'));
   return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Seek the lore'),
-    h('p', {}, 'Open the toolbar popup on any site, switch capture on and browse. Every request, endpoint and JSON payload is mapped into a local knowledge base.'),
+    h('ol', { class: 'steps' }, h('li', {}, 'Open the website you are curious about.'), h('li', {}, 'Click the SiteLore button in the toolbar, then ', h('b', {}, 'Capture & reload'), '.'), h('li', {}, 'Use the site for a moment. The summary appears here.')),
     h('div', { class: 'ornament' }, h('i')),
     h('p', { class: 'offline-note' }, h('b', {}, '● No AI needed. '), 'Capture, classification, the endpoint map, stats, the hidden finder, the sketchy detector and exports all run locally in your browser. AI is an optional layer that adds explanations.'));
 }
 
 // ---------------------------------------------------------------- views
 const views = {
+  async simple() {
+    const [findings, storage, revs] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory')]);
+    const s = summarize({ site: state.site, endpoints: state.endpoints, findings, storage, history: revs });
+    return simpleView(s, {
+      captureOn: state.captureOn, showAll: state.showAll, onShowAll: () => { state.showAll = !state.showAll; renderView(); },
+      openTab: go, openEndpoint: (id) => { const e = state.endpoints.find((x) => x.id === id); if (e) openEndpoint(e); },
+      action: (name, btn) => ({ check: () => runAction(btn, 'fullCheck'), summary: () => exportAs('summary'), open: () => openSite(), captureOpen: () => setCapture(true).then((ok) => ok && openSite()) })[name](),
+    });
+  },
+
   overview() {
     const s = state.site;
     if (!s) return emptyState();
@@ -63,17 +164,18 @@ const views = {
     const third = hosts.filter(([, v]) => v.thirdParty);
     const interesting = state.endpoints.filter((e) => ['api', 'graphql', 'auth', 'feed', 'websocket'].includes(e.category));
     const sum = s.summary;
-    return h('div', { class: 'grid' },
-      card('Requests', h('div', { class: 'big' }, s.requestCount)),
+    const stats = h('div', { class: 'stats wide' },
+      card('Requests', h('div', { class: 'big' }, (s.requestCount || 0).toLocaleString()), h('div', { class: 'muted' }, `since ${new Date(s.firstSeen || Date.now()).toLocaleDateString()}`)),
       card('Endpoints', h('div', { class: 'big' }, state.endpoints.length), h('div', { class: 'muted' }, `${interesting.length} API-like`)),
       card('Hosts', h('div', { class: 'big' }, hosts.length), h('div', { class: 'muted' }, `${third.length} third-party`)),
-      h('div', { class: 'card click', onclick: () => { state.tab = 'sketchy'; renderView(); } }, h('h3', {}, 'Risk score'),
+      h('div', { class: 'card click', onclick: () => go('sketchy') }, h('h3', {}, 'Risk score'),
         s.sketchyScore ? [h('div', { class: `big lvl-${s.sketchyScore.level}` }, `${s.sketchyScore.score}/100`), h('div', { class: 'muted' }, `${LEVEL_LABEL[s.sketchyScore.level]} · ${s.sketchyScore.count} signals`)]
           : h('div', { class: 'muted' }, 'Not checked yet')),
-      h('div', { class: 'card click', onclick: () => { state.tab = 'history'; renderView(); } }, h('h3', {}, 'Last change'),
+      h('div', { class: 'card click', onclick: () => go('history') }, h('h3', {}, 'Last change'),
         state.hist?.last ? [h('div', { class: `big sev-${state.hist.last.severity}` }, timeAgo(state.hist.last.ts)), h('div', { class: 'muted' }, truncate(state.hist.last.title || '', 60))]
           : h('div', { class: 'muted' }, state.hist?.revisions ? `Baseline ${timeAgo(state.hist.since)} · no changes since` : 'No snapshot yet')),
-      card('AI tokens used', h('div', { class: 'big' }, ((s.usage?.tokensIn || 0) + (s.usage?.tokensOut || 0)).toLocaleString()), h('div', { class: 'muted' }, `${s.usage?.calls || 0} calls`)),
+      state.aiOn || s.usage?.calls ? card('AI tokens used', h('div', { class: 'big' }, ((s.usage?.tokensIn || 0) + (s.usage?.tokensOut || 0)).toLocaleString()), h('div', { class: 'muted' }, `${s.usage?.calls || 0} calls`)) : null);
+    return h('div', { class: 'grid' }, stats,
       sum ? h('div', { class: 'card wide' }, h('h3', {}, 'AI site summary'), h('div', { class: 'ai' }, sum.overview || ''),
         sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
         sum.features?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Feature'), h('th', {}, 'Endpoints')),
@@ -123,7 +225,7 @@ const views = {
         const st = {};
         for (const e of eps) for (const [code, n] of Object.entries(e.statuses || {})) { const c = /^\d/.test(code) ? code[0] + 'xx' : 'err'; st[c] = (st[c] || 0) + n; }
         const catSet = [...new Set(eps.map((e) => e.category))];
-        return h('details', { class: 'group', open: entries.length <= 6 || !!q },
+        return h('details', { class: 'group', open: entries.length <= 6 || !!q, 'data-k': `grp:${q}:${key}` },
           h('summary', {},
             h('span', { class: 'path' }, key),
             h('span', { class: 'chips' }, ...catSet.slice(0, 4).map((c) => h('span', { class: `pill ${c}` }, c))),
@@ -137,7 +239,7 @@ const views = {
     return h('div', {},
       endpointStats(list),
       h('div', { class: 'toolbar' },
-        h('input', { placeholder: 'Search templates, JSON keys, notes', value: state.filter, oninput: (e) => { state.filter = e.target.value; rerenderKeepFocus(e.target); } }),
+        search('ep', 'Search addresses, JSON fields, notes', state.filter, (v) => { state.filter = v; }),
         h('select', { onchange: (e) => { state.catFilter = e.target.value; renderView(); } },
           h('option', { value: '' }, 'all categories'), ...cats.map((c) => h('option', { value: c, selected: c === state.catFilter }, c))),
         h('span', { class: 'seg' },
@@ -148,16 +250,17 @@ const views = {
   },
 
   async requests() {
-    const reqs = await send('getRequests', { origin: state.origin, limit: 2000 });
+    const reqs = await load('getRequests', { limit: 2000 });
     const q = state.reqFilter.toLowerCase();
     const list = reqs.filter((r) => !q || `${r.method} ${r.url} ${r.category} ${r.status} ${r.host}`.toLowerCase().includes(q));
     return h('div', {},
       h('div', { class: 'toolbar' },
-        h('input', { placeholder: 'Filter by URL, host, category, status…', value: state.reqFilter, oninput: (e) => { state.reqFilter = e.target.value; rerenderKeepFocus(e.target); } }),
-        h('span', { class: 'muted' }, `${list.length} of ${reqs.length} most recent`)),
+        search('req', 'Filter by URL, host, category, status', state.reqFilter, (v) => { state.reqFilter = v; }),
+        h('button', { onclick: () => refresh() }, 'Refresh'),
+        h('span', { class: 'muted' }, `${list.length > 1500 ? 'first 1,500 of ' : ''}${list.length.toLocaleString()} of the ${reqs.length.toLocaleString()} most recent`)),
       h('table', {},
         h('tr', {}, ...['Time', 'Method', 'URL', 'Cat', 'Status', 'Size', 'ms'].map((t) => h('th', {}, t))),
-        ...list.slice(0, 1500).map((r) => h('tr', { class: r.endpointId ? 'click' : '', onclick: () => { const e = state.endpoints.find((x) => x.id === r.endpointId); if (e) openEndpoint(e); } },
+        ...list.slice(0, 1500).map((r) => h('tr', { class: r.endpointId ? 'click' : '', onclick: r.endpointId ? () => { const e = state.endpoints.find((x) => x.id === r.endpointId); if (e) openEndpoint(e); } : null },
           h('td', { class: 'muted' }, new Date(r.ts).toLocaleTimeString()),
           h('td', { class: 'mono' }, r.method),
           h('td', { class: 'url' }, truncate(r.url, 160), r.redirects ? h('span', { class: 'muted' }, ` ↪ ${r.redirects.length}`) : null),
@@ -168,21 +271,38 @@ const views = {
   },
 
   async findings() {
-    const findings = (await send('getFindings', { origin: state.origin })).filter((f) => f.source !== 'sketchy');
-    const order = { high: 0, medium: 1, low: 2, info: 3 };
-    findings.sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
-    if (!findings.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Nothing unveiled yet'), h('p', {}, 'Click Scan JS, then Find hidden. AI explain (optional) adds more leads.'));
+    const all = (await load('getFindings')).filter((f) => f.source !== 'sketchy');
+    if (!all.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Nothing unveiled yet'), h('p', {}, 'A full check scans the site’s scripts and looks for hidden content. It runs on this device, without AI.'),
+      h('button', { class: 'primary', disabled: !state.site, onclick: (e) => runAction(e.currentTarget, 'fullCheck') }, 'Full check'));
+    const q = state.fndFilter.toLowerCase();
+    const list = all.filter((f) => (state.fndSev === 'all' || f.severity === state.fndSev) && (!q || `${f.title} ${f.detail} ${f.evidence} ${findingInfo(f.type).name}`.toLowerCase().includes(q)));
+    const rank = (f) => SEVERITY_RANK[f.severity] ?? 9;
     const byType = {};
-    for (const f of findings) (byType[f.type] ||= []).push(f);
-    return h('div', {}, ...Object.entries(byType).map(([type, list]) => h('div', { class: 'card', style: 'margin-bottom:12px' },
-      h('h3', {}, `${type} (${list.length})`),
-      h('table', {}, ...list.map((f) => h('tr', {},
-        h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
-        h('td', {}, h('b', {}, f.title), h('div', { class: 'muted' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null)))))));
+    for (const f of list) (byType[f.type] ||= []).push(f);
+    const groups = Object.entries(byType).map(([type, l]) => [type, l.sort((a, b) => rank(a) - rank(b))]).sort((a, b) => rank(a[1][0]) - rank(b[1][0]) || b[1].length - a[1].length);
+    const count = (s) => all.filter((f) => f.severity === s).length;
+    return h('div', {},
+      h('div', { class: 'toolbar' },
+        search('fnd', 'Search findings', state.fndFilter, (v) => { state.fndFilter = v; }),
+        h('span', { class: 'seg' }, ...['all', 'high', 'medium', 'low', 'info'].map((s) => h('button', { class: state.fndSev === s ? 'on' : '', title: SEVERITY_LABEL[s] || '', onclick: () => { state.fndSev = s; renderView(); } }, s === 'all' ? `All ${all.length}` : `${s[0].toUpperCase()}${s.slice(1)} ${count(s)}`))),
+        h('button', { class: 'link', onclick: () => go('sketchy') }, 'Behaviour findings are under Risk')),
+      ...groups.map(([type, l]) => {
+        const info = findingInfo(type);
+        return h('details', { class: 'card fgroup', 'data-k': `fnd:${type}`, open: l[0].severity !== 'info' || !!q || state.fndSev === 'info' },
+          h('summary', {}, h('span', { class: `sev-dot sev-${l[0].severity}` }), h('b', {}, info.name), h('span', { class: 'muted' }, l.length)),
+          info.why ? h('p', { class: 'muted' }, info.why, info.todo ? ` ${info.todo}` : '') : null,
+          h('table', {}, ...l.map((f) => {
+            const ep = f.endpointId && state.endpoints.find((x) => x.id === f.endpointId);
+            return h('tr', {}, h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
+              h('td', {}, h('b', {}, f.title), h('div', { class: 'muted pre' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null,
+                ep ? h('div', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); openEndpoint(ep); } }, 'Open endpoint')) : null));
+          })));
+      }),
+      list.length ? null : h('p', { class: 'muted' }, 'Nothing matches this filter.'));
   },
 
   async storage() {
-    const { entries, idb, stats } = await send('getStorage', { origin: state.origin });
+    const { entries, idb, stats } = await load('getStorage');
     const q = state.stFilter.toLowerCase();
     const show = (v) => (state.showValues ? truncate(String(v ?? ''), 140) : maskValue(v));
     const list = entries
@@ -216,10 +336,10 @@ const views = {
         cell('secrets', [['tokens / session ids', live.filter((e) => e.sensitive).length], ['JWTs', live.filter((e) => e.jwt).length], ['expired JWTs', live.filter((e) => e.jwt?.expired).length], ['with personal data', live.filter((e) => e.pii).length]]),
         cell('indexeddb', Object.entries(idb).flatMap(([scope, dbs]) => dbs.map((d) => [d.name, `v${d.version ?? '?'}`])).slice(0, 6).concat(Object.keys(idb).length ? [] : [['none seen', '']]))),
       h('div', { class: 'toolbar' },
-        h('input', { placeholder: 'Search keys, domains, kinds', value: state.stFilter, oninput: (e) => { state.stFilter = e.target.value; rerenderKeepFocus(e.target); } }),
+        search('st', 'Search keys, domains, kinds', state.stFilter, (v) => { state.stFilter = v; }),
         h('span', { class: 'seg' }, ...['all', 'cookie', 'local', 'session'].map((a) => h('button', { class: state.stArea === a ? 'on' : '', onclick: () => { state.stArea = a; renderView(); } }, a))),
         h('button', { onclick: () => { state.showValues = !state.showValues; renderView(); } }, state.showValues ? 'Hide values' : 'Show values'),
-        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(renderView, 1500)) }, 'Refresh'),
+        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(reload, 1500)) }, 'Refresh'),
         h('span', { class: 'muted' }, `${list.length} entries`)),
       entries.length ? h('table', {}, h('tr', {}, ...['area', 'name', 'domain / scope', 'kind', 'flags', 'expires / size', 'value'].map((t) => h('th', {}, t))), ...list.map(row))
         : h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No storage yet'), h('p', {}, 'With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
@@ -227,10 +347,10 @@ const views = {
   },
 
   async sketchy() {
-    const [{ score, findings, signals }, settings] = await Promise.all([send('getSketchy', { origin: state.origin }), send('getSettings')]);
+    const [{ score, findings, signals }, settings] = await Promise.all([load('getSketchy'), send('getSettings')]);
     const deepNote = settings.deepWatch ? null : h('p', { class: 'offline-note', style: 'margin-bottom:12px' }, h('b', {}, '● Deep runtime watch is off. '),
       'Network, DOM, cookie and code checks still run. Turn it on in settings to also catch canvas/WebGL/audio fingerprinting, clipboard tricks and pop-ups (it hooks page APIs, which a few anti-bot systems notice).');
-    const recheck = h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; await send('detectSketchy', { origin: state.origin }); await refresh(); } }, 'Re-check now');
+    const recheck = h('button', { class: 'primary', disabled: !state.site, onclick: (e) => runAction(e.currentTarget, 'detectSketchy') }, 'Re-check now');
     if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No omens read yet'),
       h('p', {}, 'Watches what the site does in your browser: fingerprinting (canvas, WebGL, audio, fonts, navigator probing), session replay and keystroke listeners, third-party scripts reading password/email fields, personal data sent to third parties, local-network probing, crypto-mining, hidden autofill traps, pop-ups without a click, back-button hijacking, clipboard tricks and obfuscated or anti-debugging code.'),
       h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck));
@@ -257,8 +377,8 @@ const views = {
   },
 
   async history() {
-    const revs = await send('getHistory', { origin: state.origin });
-    const checkBtn = h('button', { onclick: (e) => runAction(e.currentTarget, 'checkpoint').then(() => renderView()) }, 'Checkpoint now');
+    const revs = await load('getHistory');
+    const checkBtn = h('button', { onclick: (e) => runAction(e.currentTarget, 'checkpoint') }, 'Checkpoint now');
     if (!revs.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No history yet'),
       h('p', {}, 'SiteLore snapshots this site once it goes quiet (45 s without new traffic, at most every 10 minutes) and compares each snapshot with the previous one. The first snapshot is the baseline; later ones list what changed.'), checkBtn);
     const all = revs.flatMap((r) => r.baseline ? [] : r.changes);
@@ -297,7 +417,7 @@ const views = {
   },
 
   async graphql() {
-    const g = await send('getGraphql', { origin: state.origin });
+    const g = await load('getGraphql');
     const G = state.gql;
     if (!g.endpoints.length && !g.schema) {
       return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No GraphQL seen yet'),
@@ -322,7 +442,7 @@ const views = {
       const btn = e.currentTarget; btn.disabled = true;
       try { const r = await send('gqlIntrospect', { origin: state.origin, url: G.url, headers: G.headers }); showProgress(1, 1, r.message); if (r.ok) loreBanner('SCHEMA REVEALED', r.message); }
       catch (err) { showProgress(1, 1, '⚠ ' + err.message); }
-      btn.disabled = false; renderView();
+      btn.disabled = false; reload();
     } }, g.introspection?.ok ? 'Fetch schema again' : 'Fetch full schema (introspection)');
     const stats = g.stats || { types: 0, queries: 0, mutations: 0, subscriptions: 0 };
     const usedRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).filter((f) => isUsed(r, f.name)).length, 0);
@@ -336,8 +456,8 @@ const views = {
       g.endpoints.length > 1 ? h('select', { onchange: (e) => { G.url = e.target.value; renderView(); } }, ...g.endpoints.map((e) => h('option', { value: e.url, selected: e.url === G.url }, `${e.url}${e.firstParty ? '' : ' (third-party)'}`))) : null,
       fetchBtn,
       schema ? h('button', { onclick: () => download(`${slug(state.origin)}.graphql`, `# ${observed ? 'Partial schema rebuilt by SiteLore from observed traffic (not authoritative)' : `Introspected by SiteLore from ${g.introspection.url}`}\n\n${toSDL(schema)}`, 'text/plain') }, 'Download SDL') : null,
-      g.introspection?.ok ? h('button', { onclick: async () => { await send('gqlForget', { origin: state.origin }); renderView(); } }, 'Forget fetched schema') : null,
-      h('input', { type: 'search', placeholder: 'Search fields and types', value: G.filter, oninput: (e) => { G.filter = e.target.value; rerenderKeepFocus(e.target); } }),
+      g.introspection?.ok ? h('button', { onclick: async () => { await send('gqlForget', { origin: state.origin }); reload(); } }, 'Forget fetched schema') : null,
+      search('gql', 'Search fields and types', G.filter, (v) => { G.filter = v; }),
       !observed && schema ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: G.unused, onchange: (e) => { G.unused = e.target.checked; renderView(); } }), ' unused only') : null);
     const notes = [];
     if (observed) notes.push(h('p', { class: 'muted' }, g.introspection?.lastError ? `Introspection was refused (${g.introspection.lastError}). ` : '', 'This schema is rebuilt from the queries the site sent and the shapes of the answers, so it only covers what the site uses. Type names come from __typename when the client asks for it; otherwise they are guessed and marked with “?”.'));
@@ -434,7 +554,7 @@ const views = {
       return h('div', { class: 'ws-wrap' }, list, h('div', {}, h('h3', {}, sel.template), explain, settings.wsCapture ? h('p', {}, 'Capture is on: reload the page to record this socket’s messages.') : enableBtn));
     }
     const msgs = Object.values(w.messages).sort((a, b) => b.count - a.count);
-    const frames = await send('getWsFrames', { endpointId: sel.id, limit: 400 });
+    const frames = await load('getWsFrames', { endpointId: sel.id, limit: 400 });
     const q = state.wsFilter.toLowerCase();
     const shown = frames.filter((f) => (state.wsDir === 'all' || f.dir === state.wsDir) && (!state.wsType || f.type === state.wsType) && (!q || (f.data || '').toLowerCase().includes(q) || (f.type || '').toLowerCase().includes(q)));
     const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
@@ -453,7 +573,7 @@ const views = {
       h('h3', {}, 'Frames'),
       h('div', { class: 'toolbar' },
         h('span', { class: 'seg' }, ...[['all', 'All'], ['in', '⬇ Received'], ['out', '⬆ Sent']].map(([k, t]) => h('button', { class: state.wsDir === k ? 'on' : '', onclick: () => { state.wsDir = k; renderView(); } }, t))),
-        h('input', { type: 'search', placeholder: 'Search frame content', value: state.wsFilter, oninput: (e) => { state.wsFilter = e.target.value; rerenderKeepFocus(e.target); } }),
+        search('ws', 'Search frame content', state.wsFilter, (v) => { state.wsFilter = v; }),
         state.wsType ? h('button', { onclick: () => { state.wsType = ''; renderView(); } }, `Type: ${truncate(state.wsType, 30)} ✕`) : null,
         h('span', { class: 'muted' }, `${shown.length} of the last ${frames.length}`)),
       h('div', { class: 'ws-frames' }, ...shown.slice(0, 300).map((f) => h('div', { class: 'ws-frame', onclick: () => openFrame(f, sel) },
@@ -465,9 +585,9 @@ const views = {
   },
 
   async pages() {
-    const pages = await send('getPages', { origin: state.origin });
+    const pages = await load('getPages');
     if (!pages.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No pages yet'), h('p', {}, 'Pages are recorded when you browse with capture on.'));
-    return h('div', {}, ...pages.sort((a, b) => b.ts - a.ts).map((p) => h('details', { class: 'card', style: 'margin-bottom:8px' },
+    return h('div', {}, ...pages.sort((a, b) => b.ts - a.ts).map((p) => h('details', { class: 'card', style: 'margin-bottom:8px', 'data-k': `page:${p.url}` },
       h('summary', {}, h('b', {}, p.title || '(untitled)'), ' ', h('span', { class: 'mono muted' }, p.url)),
       h('dl', { class: 'kv' },
         h('dt', {}, 'Scripts'), h('dd', {}, (p.scripts || []).length),
@@ -542,7 +662,7 @@ function techCard(s) {
 }
 
 function openTech(name, t) {
-  $('drawerBody').replaceChildren(
+  fill($('drawerBody'), 
     h('h2', {}, `${name}${t.version ? ' ' + t.version : ''}`),
     h('div', { class: 'chips' }, ...(t.cats || [t.kind]).map((c) => h('span', { class: 'pill' }, c)), t.oss ? h('span', { class: 'pill ok' }, 'open source') : null,
       h('span', { class: 'pill' }, t.source === 'webappanalyzer' ? 'webappanalyzer rule' : 'built-in rule')),
@@ -552,36 +672,68 @@ function openTech(name, t) {
       h('dt', {}, 'Evidence'), h('dd', { class: 'mono' }, (t.evidence || '—').split(' · ').join('\n')),
       h('dt', {}, 'Website'), h('dd', {}, t.website ? h('a', { href: t.website, target: '_blank', rel: 'noopener' }, t.website) : '—'),
       h('dt', {}, 'First / last seen'), h('dd', {}, `${timeAgo(t.first)} / ${timeAgo(t.last || t.first)}`)));
-  $('drawer').hidden = false;
+  showDrawer();
 }
 
 function card(title, ...body) { return h('div', { class: 'card' }, h('h3', {}, title), ...body); }
 
-function rerenderKeepFocus(input) {
-  const pos = input.selectionStart;
-  renderView().then(() => {
-    const el = $('view').querySelector('input');
-    if (el) { el.focus(); el.setSelectionRange(pos, pos); }
-  });
+let typing;
+/** Search box: re-renders shortly after you stop typing and keeps focus and cursor. */
+function search(key, placeholder, value, set) {
+  return h('input', { type: 'search', placeholder, 'aria-label': placeholder, value, 'data-k': `q:${key}`, oninput: (e) => { set(e.target.value); clearTimeout(typing); typing = setTimeout(renderView, 160); } });
 }
 
+/** What the user has open, scrolled to or typed, so a re-render doesn't disturb them. */
+function remember(view) {
+  const el = view.contains(document.activeElement) ? document.activeElement : null;
+  return {
+    top: view.scrollTop,
+    open: new Map([...view.querySelectorAll('details[data-k]')].map((d) => [d.dataset.k, d.open])),
+    focus: el && { key: el.dataset.k, tag: el.localName, text: el.dataset.k ? '' : el.textContent, value: el.value, from: el.selectionStart, to: el.selectionEnd },
+  };
+}
+function restore(view, was) {
+  for (const d of view.querySelectorAll('details[data-k]')) if (was.open.has(d.dataset.k)) d.open = was.open.get(d.dataset.k);
+  view.scrollTop = was.top;
+  const f = was.focus;
+  if (!f) return;
+  const el = [...view.querySelectorAll(f.tag)].find((x) => (f.key ? x.dataset.k === f.key : x.textContent === f.text));
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (f.key?.startsWith('q:')) { el.value = f.value; el.setSelectionRange(f.from, f.to); } // typed while we were rendering
+}
+
+let renderSeq = 0;
+let shown = '';
 async function renderView() {
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
-  if (!state.origin) { $('view').replaceChildren(emptyState()); return; }
-  try {
-    const node = await views[state.tab]();
-    $('view').replaceChildren(node);
-  } catch (e) {
-    $('view').replaceChildren(h('div', { class: 'empty' }, h('b', { class: 'bad' }, 'Error: '), e.message));
+  const seq = ++renderSeq;
+  const name = currentView();
+  document.body.classList.toggle('mode-simple', state.mode === 'simple');
+  document.querySelectorAll('#modeSeg button').forEach((b) => { b.classList.toggle('on', b.dataset.mode === state.mode); b.setAttribute('aria-pressed', b.dataset.mode === state.mode); });
+  document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === state.tab); b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false'); });
+  let node;
+  try { node = state.origin ? await views[name]() : emptyState(); }
+  catch (e) {
+    console.error(e);
+    node = h('div', { class: 'empty' }, h('p', {}, h('b', { class: 'bad' }, 'This view could not be shown. '), e.message), h('button', { onclick: () => refresh() }, 'Try again'));
   }
+  if (seq !== renderSeq) return; // a newer render is on its way
+  const view = $('view');
+  const key = `${state.origin}|${name}`;
+  const was = key === shown ? remember(view) : null;
+  view.replaceChildren(node);
+  if (was) restore(view, was); else view.scrollTop = 0;
+  shown = key;
 }
 
 // ---------------------------------------------------------------- endpoint drawer
 async function openEndpoint(e) {
+  const { origin } = state;
   const samples = await send('getSamples', { endpointId: e.id });
+  if (origin !== state.origin) return;
   const body = $('drawerBody');
   const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
-  body.replaceChildren(
+  fill(body, 
     h('h2', {}, `${e.method} ${e.template}`),
     h('div', { class: 'chips' }, h('span', { class: `pill ${e.category}` }, e.category), ...e.sources.map((s) => h('span', { class: 'pill' }, s)), ...(e.auth || []).map((a) => h('span', { class: 'pill auth' }, 'auth: ' + a))),
     e.ai ? h('div', { class: 'ai' },
@@ -608,7 +760,7 @@ async function openEndpoint(e) {
       h('div', { class: 'muted mono' }, s.url),
       h('pre', {}, pretty(s.body || '')))),
   );
-  $('drawer').hidden = false;
+  showDrawer();
 }
 
 function gqlBuilder(G, opType) {
@@ -625,7 +777,7 @@ function gqlBuilder(G, opType) {
       h('div', {}, h('div', { class: 'muted' }, 'Variables (JSON)'), h('textarea', { class: 'mono', rows: 14, spellcheck: 'false', oninput: (e) => { G.builder.variables = e.target.value; } }, G.builder.variables))),
     h('div', { class: 'toolbar' },
       h('button', { onclick: () => navigator.clipboard.writeText(G.builder.query).then(() => showProgress(1, 1, 'Operation copied')) }, 'Copy operation'),
-      h('button', { onclick: () => navigator.clipboard.writeText(`curl ${JSON.stringify(G.url)} -H 'content-type: application/json' --data ${JSON.stringify(JSON.stringify({ query: G.builder.query, variables: (() => { try { return JSON.parse(G.builder.variables || '{}'); } catch { return {}; } })() }))}`).then(() => showProgress(1, 1, 'curl command copied (no cookies)')) }, 'Copy as curl'),
+      h('button', { onclick: () => navigator.clipboard.writeText(`curl ${shellQuote(G.url)} -H 'content-type: application/json' --data ${shellQuote(JSON.stringify({ query: G.builder.query, variables: (() => { try { return JSON.parse(G.builder.variables || '{}'); } catch { return {}; } })() }))}`).then(() => showProgress(1, 1, 'curl command copied (no cookies)')) }, 'Copy as curl'),
       run,
       opType !== 'query' ? h('span', { class: 'muted' }, `${opType}s are never sent from SiteLore`) : null),
     G.result ? h('div', {}, h('div', { class: 'muted' }, `HTTP ${G.result.status} · ${G.result.ms} ms`), h('pre', {}, G.result.body)) : null);
@@ -635,7 +787,7 @@ function openFrame(f, sock) {
   const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
   // socket.io frames carry a numeric prefix before the JSON
   const body = f.data == null ? `(${f.binary || 'binary'} frame, ${formatBytes(f.size)}: content not decoded)` : pretty(f.data.replace(/^\d+(\/[^,[{]*,)?\d*(?=[[{])/, ''));
-  $('drawerBody').replaceChildren(
+  fill($('drawerBody'), 
     h('h2', {}, `${f.dir === 'in' ? '⬇ Received' : '⬆ Sent'}: ${f.type}`),
     h('dl', { class: 'kv' },
       h('dt', {}, 'Socket'), h('dd', { class: 'mono' }, sock.template),
@@ -643,12 +795,12 @@ function openFrame(f, sock) {
       h('dt', {}, 'Time'), h('dd', {}, new Date(f.ts).toLocaleString()),
       h('dt', {}, 'Size'), h('dd', {}, `${formatBytes(f.size)}${f.data && f.size > f.data.length ? ' (shown truncated)' : ''}`)),
     h('pre', {}, body));
-  $('drawer').hidden = false;
+  showDrawer();
 }
 
 function openStorageEntry(e) {
   const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
-  $('drawerBody').replaceChildren(
+  fill($('drawerBody'), 
     h('h2', {}, `${e.area} › ${e.key}`),
     h('div', { class: 'chips' }, h('span', { class: `pill ${e.sensitive ? 'sev-medium' : ''}` }, e.kind), e.jwt ? h('span', { class: 'pill graphql' }, 'jwt') : null, e.pii ? h('span', { class: 'pill sev-medium' }, `contains ${e.pii}`) : null, e.present === false ? h('span', { class: 'pill dim' }, 'gone') : null),
     h('dl', { class: 'kv' },
@@ -664,7 +816,7 @@ function openStorageEntry(e) {
     e.schema ? h('div', {}, h('h3', {}, 'json shape'), h('pre', {}, e.schema)) : null,
     h('h3', {}, state.showValues ? 'value' : 'value (masked, use Show values)'),
     h('pre', {}, state.showValues ? pretty(e.value) : maskValue(e.value)));
-  $('drawer').hidden = false;
+  showDrawer();
 }
 
 // ---------------------------------------------------------------- actions
@@ -677,18 +829,22 @@ function download(name, text, type) {
 
 function slug(origin) { return origin.replace(/^https?:\/\//, '').replace(/[^\w.-]+/g, '_'); }
 
+/** Run a background action. Resolves to its result, or undefined when it failed (the error is shown). */
 async function runAction(btn, type, extra = {}) {
-  if (!state.origin) return;
+  if (!state.origin) return undefined;
+  const { origin } = state;
   btn.disabled = true;
   try {
-    const r = await send(type, { origin: state.origin, ...extra });
+    const r = await send(type, { origin, ...extra });
+    if (origin !== state.origin) return undefined;
     showProgress(1, 1, r?.message || 'Done');
-    const titles = { scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ', checkpoint: 'CHRONICLE UPDATED', detectTech: 'ARTS IDENTIFIED' };
+    const titles = { fullCheck: 'LORE UNCOVERED', scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ', checkpoint: 'CHRONICLE UPDATED', detectTech: 'ARTS IDENTIFIED' };
     if (titles[type]) loreBanner(titles[type], r?.message || '');
     await refresh();
     return r;
   } catch (e) {
     showProgress(1, 1, '⚠ ' + e.message);
+    return undefined;
   } finally {
     btn.disabled = false;
   }
@@ -698,79 +854,167 @@ function showProgress(done, total, label) {
   $('progress').hidden = false;
   $('progress').querySelector('div').style.width = `${Math.round((done / Math.max(total, 1)) * 100)}%`;
   $('progress').querySelector('span').textContent = label;
+  $('progress').classList.toggle('failed', String(label).startsWith('⚠'));
   clearTimeout(showProgress.t);
-  if (done >= total) showProgress.t = setTimeout(() => { $('progress').hidden = true; }, 6000);
+  if (done >= total) showProgress.t = setTimeout(() => { $('progress').hidden = true; }, String(label).startsWith('⚠') ? 12000 : 6000);
 }
 
-$('scanBtn').onclick = (e) => runAction(e.currentTarget, 'scanJS');
-$('huntBtn').onclick = (e) => runAction(e.currentTarget, 'findHidden').then(() => { state.tab = 'findings'; renderView(); });
-$('probeBtn').onclick = (e) => {
-  if (!confirm('Probe sends GET requests to endpoints discovered in JS but never seen in traffic (same origin, rate-limited).\nOnly do this on sites you own or are authorised to test. Continue?')) return;
-  runAction(e.currentTarget, 'probe');
-};
-$('sketchBtn').onclick = (e) => runAction(e.currentTarget, 'detectSketchy').then(() => { state.tab = 'sketchy'; renderView(); });
-$('analyzeBtn').onclick = async (e) => {
+let backTo = null;
+function showDrawer() {
+  if ($('drawer').hidden) backTo = document.activeElement;
+  $('drawer').hidden = false;
+  $('drawer').scrollTop = 0;
+  $('drawer').focus();
+}
+function closeDrawer() {
+  if ($('drawer').hidden) return;
+  $('drawer').hidden = true;
+  if (backTo?.isConnected) backTo.focus();
+}
+
+async function setCapture(on) {
+  if (!state.origin) return false;
+  try {
+    await send('toggleCapture', { origin: state.origin, on });
+    showProgress(1, 1, on ? 'Capture is on. Reload the site’s tab to record everything from the start.' : 'Capture is off. What was recorded stays here.');
+    await loadSites();
+    await refresh();
+    return true;
+  } catch (e) { showProgress(1, 1, '⚠ ' + e.message); await refresh(); return false; }
+}
+
+/** Show the site: reload its tab without the browser cache, or open one. */
+async function openSite() {
+  const open = (await browser.tabs.query({})).find((t) => originOf(t.url) === state.origin);
+  if (!open) { await browser.tabs.create({ url: state.origin }); return; }
+  await browser.tabs.update(open.id, { active: true });
+  await browser.tabs.reload(open.id, { bypassCache: true });
+}
+
+async function exportAs(kind) {
   if (!state.origin) return;
-  if (!state.aiOn) { showProgress(1, 1, 'AI is optional and currently off. Everything else works without it. Enable a provider in settings to add explanations.'); return; }
+  const name = `sitelore-${slug(state.origin)}`;
+  try {
+    if (kind === 'summary') {
+      const [findings, storage, revs] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory')]);
+      download(`${name}-summary.md`, summaryMarkdown(summarize({ site: state.site, endpoints: state.endpoints, findings, storage, history: revs })), 'text/markdown');
+      showProgress(1, 1, 'Summary saved to your downloads');
+      return;
+    }
+    const data = await send('exportSite', { origin: state.origin });
+    if (kind === 'json') download(`${name}.json`, JSON.stringify(data, null, 2), 'application/json');
+    else if (kind === 'md') download(`${name}.md`, markdownReport(data), 'text/markdown');
+    else {
+      const spec = toOpenAPI(data);
+      const ops = spec['x-sitelore'].operations;
+      if (!ops) { showProgress(1, 1, 'No API endpoints recorded yet: browse the site with capture on, then export again.'); return; }
+      if (kind === 'openapi') download(`${name}.openapi.json`, JSON.stringify(spec, null, 2), 'application/json');
+      else download(`${name}.postman_collection.json`, JSON.stringify(toPostman(spec), null, 2), 'application/json');
+      const sk = spec['x-sitelore'].skipped;
+      showProgress(1, 1, `Exported ${ops} operations${sk.thirdParty ? `, left out ${sk.thirdParty} third-party endpoints` : ''}. Paths and schemas are inferred from traffic.`);
+      return;
+    }
+    showProgress(1, 1, `Saved to your downloads. Passwords, tokens and personal fields are masked${data.storageValuesMasked ? '' : ', but cookie and storage values are included (see Settings)'}.`);
+  } catch (e) { showProgress(1, 1, '⚠ Export failed: ' + e.message); }
+}
+
+// ---------------------------------------------------------------- wiring
+$('modeSeg').onclick = (e) => { const m = e.target.closest('button')?.dataset.mode; if (m && m !== state.mode) setMode(m); };
+$('captureToggle').onchange = (e) => setCapture(e.target.checked);
+$('checkBtn').onclick = (e) => runAction(e.currentTarget, 'fullCheck');
+$('scanBtn').onclick = (e) => runAction(e.currentTarget, 'scanJS').then((r) => r && go('findings'));
+$('huntBtn').onclick = (e) => runAction(e.currentTarget, 'findHidden').then((r) => r && go('findings'));
+$('sketchBtn').onclick = (e) => runAction(e.currentTarget, 'detectSketchy').then((r) => r && go('sketchy'));
+$('probeBtn').onclick = (e) => {
+  if (!confirm('Probe sends GET requests to addresses found in the site’s code but never seen in traffic (same site, one at a time).\nOnly do this on sites you own or are authorised to test. Continue?')) return;
+  runAction(e.currentTarget, 'probe').then((r) => r && go('findings'));
+};
+$('analyzeBtn').onclick = async (e) => {
+  const btn = e.currentTarget;
+  if (!state.origin) return;
+  if (!state.aiOn) { browser.runtime.openOptionsPage(); return; }
   try {
     const est = await send('estimate', { origin: state.origin });
-    if (!est.pending) { if (!confirm('Every endpoint is already analyzed (cached). Re-run the site summary only?')) return; }
-    else if (!confirm(`Analyze ${est.pending} new/changed endpoints in ~${est.batches} batched calls.\nEstimated ≈ ${est.tokens.toLocaleString()} input tokens with ${est.provider}${est.cost ? ` (~$${est.cost})` : ''}.\nRun cap: ${est.cap.toLocaleString()} tokens. Continue?`)) return;
+    if (!est.pending) { if (!confirm('Every endpoint is already explained. Re-run the site summary only?')) return; }
+    else if (!confirm(`Explain ${est.pending} new or changed endpoints in about ${est.batches} calls.\nEstimated ${est.tokens.toLocaleString()} input tokens with ${est.provider}${est.cost ? ` (~$${est.cost})` : ''}.\nLimit per run: ${est.cap.toLocaleString()} tokens. Continue?`)) return;
   } catch (err) { showProgress(1, 1, '⚠ ' + err.message); return; }
-  runAction(e.currentTarget, 'analyze');
+  runAction(btn, 'analyze');
 };
-$('exportSel').onchange = async (e) => {
-  const kind = e.target.value; e.target.value = '';
-  if (!state.origin || !kind) return;
-  const data = await send('exportSite', { origin: state.origin });
-  if (kind === 'json') download(`sitelore-${slug(state.origin)}.json`, JSON.stringify(data, null, 2), 'application/json');
-  else if (kind === 'md') download(`sitelore-${slug(state.origin)}.md`, markdownReport(data), 'text/markdown');
-  else {
-    const spec = toOpenAPI(data);
-    const ops = spec['x-sitelore'].operations;
-    if (!ops) { showProgress(1, 1, 'No API endpoints recorded yet: browse the site with capture on, then export again.'); return; }
-    if (kind === 'openapi') download(`sitelore-${slug(state.origin)}.openapi.json`, JSON.stringify(spec, null, 2), 'application/json');
-    else download(`sitelore-${slug(state.origin)}.postman_collection.json`, JSON.stringify(toPostman(spec), null, 2), 'application/json');
-    const sk = spec['x-sitelore'].skipped;
-    showProgress(1, 1, `Exported ${ops} operations${sk.thirdParty ? `, left out ${sk.thirdParty} third-party endpoints` : ''}. Paths and schemas are inferred from traffic.`);
-  }
-};
+$('exportMenu').addEventListener('click', (e) => { const kind = e.target.closest('[data-export]')?.dataset.export; if (kind) exportAs(kind); });
 $('wipeBtn').onclick = async () => {
-  if (!state.origin || !confirm(`Delete all Sitelore data for ${state.origin}?`)) return;
-  await send('wipeSite', { origin: state.origin });
-  location.hash = '';
-  await loadSites();
+  if (!state.origin || !confirm(`Delete everything stored for ${state.origin} and stop capturing it?\nThis cannot be undone. Export first if you want to keep a copy.`)) return;
+  try {
+    const r = await send('wipeSite', { origin: state.origin });
+    await loadSites();
+    await routeTo(null);
+    showProgress(1, 1, r.message);
+  } catch (e) { showProgress(1, 1, '⚠ ' + e.message); }
 };
 $('importBtn').onclick = () => $('importFile').click();
 $('importFile').onchange = async (e) => {
   const file = e.target.files[0];
+  e.target.value = ''; // so the same file can be chosen again
   if (!file) return;
   try {
-    const { origin } = await send('importSite', { data: JSON.parse(await file.text()) });
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { throw new Error('this is not a JSON file'); }
+    const known = state.sites.find((s) => s.origin === data?.site?.origin);
+    if (known && !confirm(`${known.origin} is already stored here. Replace it with the file’s content?`)) return;
+    const { origin } = await send('importSite', { data });
     await loadSites();
-    location.hash = '#' + encodeURIComponent(origin);
-  } catch (err) { alert('Import failed: ' + err.message); }
+    if (origin === state.origin) await refresh(); else routeTo(origin);
+    showProgress(1, 1, `Imported ${origin}`);
+  } catch (err) { showProgress(1, 1, '⚠ Import failed: ' + err.message); }
 };
 $('optsLink').onclick = (e) => { e.preventDefault(); browser.runtime.openOptionsPage(); };
-$('drawerClose').onclick = () => { $('drawer').hidden = true; };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('drawer').hidden = true; });
+$('drawerClose').onclick = closeDrawer;
+const menus = [...document.querySelectorAll('details.menu')];
+document.addEventListener('click', (e) => { for (const m of menus) if (m.open && (!m.contains(e.target) || e.target.closest('button'))) m.open = false; });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const open = menus.find((m) => m.open);
+  if (open) { open.open = false; open.querySelector('summary').focus(); } else closeDrawer();
+});
 $('siteFilter').oninput = renderSites;
-$('tabs').onclick = (e) => { const t = e.target.closest('button')?.dataset.tab; if (t) { state.tab = t; renderView(); } };
-window.addEventListener('hashchange', () => selectSite(decodeURIComponent(location.hash.slice(1)) || null));
+$('tabs').onclick = (e) => { const t = e.target.closest('button')?.dataset.tab; if (t) go(t); };
+window.addEventListener('hashchange', applyRoute);
+window.addEventListener('popstate', () => { if (!location.hash && state.origin) applyRoute(); });
 
-let refreshTimer;
+// ---------------------------------------------------------------- live updates
+// Views that redraw by themselves. The others hold things you are reading or typing: only the header follows.
+const LIVE = new Set(['simple', 'overview', 'endpoints', 'findings', 'sketchy', 'storage', 'history', 'sockets']);
+let refreshTimer = null;
+let stale = false;
+function refreshSoon() {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    if (document.hidden) { stale = true; return; }
+    const sel = getSelection();
+    if (sel && !sel.isCollapsed && $('view').contains(sel.anchorNode)) { refreshSoon(); return; } // text is being selected
+    loadSites().catch(() => {});
+    refresh({ render: LIVE.has(currentView()) });
+  }, 2000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stale) { stale = false; refreshSoon(); } });
 browser.runtime.onMessage.addListener((m) => {
   if (m.type === 'progress' && m.origin === state.origin) showProgress(m.done, m.total, m.label);
-  if (m.type === 'kbUpdated' && m.origin === state.origin && ['overview', 'endpoints'].includes(state.tab) && $('drawer').hidden && document.activeElement?.tagName !== 'INPUT') {
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(refresh, 1500);
-  }
-  if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) loadSites();
-  if (m.type === 'historyUpdated' && m.origin === state.origin && ['overview', 'history'].includes(state.tab) && $('drawer').hidden) refresh();
+  if ((m.type === 'kbUpdated' || m.type === 'historyUpdated') && m.origin === state.origin) refreshSoon();
+  if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) loadSites().catch(() => {});
 });
 
-state.aiOn = (await send('aiStatus')).enabled;
-$('aiState').replaceChildren(state.aiOn ? h('span', {}, h('b', {}, '● AI on'), ' (optional layer)') : h('span', {}, h('b', {}, '● Local mode'), ' (no AI needed)'));
-$('analyzeBtn').textContent = state.aiOn ? 'AI explain' : 'AI off';
+async function readSettings() {
+  const [ai, settings] = await Promise.all([send('aiStatus'), send('getSettings')]);
+  state.aiOn = ai.enabled;
+  state.probing = !!settings.activeProbing;
+  state.prefMode = settings.uiMode === 'expert' ? 'expert' : 'simple';
+  fill($('aiState'), state.aiOn ? h('span', {}, h('b', {}, '● AI on'), ' (optional layer)') : h('span', {}, h('b', {}, '● Local mode'), ' (no AI needed)'));
+}
+// settings live on another page: read them again when you come back
+window.addEventListener('focus', () => readSettings().then(() => { if (state.origin) refreshSoon(); }).catch(() => {}));
+
+await readSettings();
 await loadSites();
-await selectSite(decodeURIComponent(location.hash.slice(1)) || state.sites[0]?.origin || null);
+if (!parseRoute().origin && state.sites[0]) history.replaceState(null, '', location.pathname + location.search + routeOf(state.sites[0].origin));
+state.origin = undefined; // nothing drawn yet: the first route always loads
+await applyRoute();

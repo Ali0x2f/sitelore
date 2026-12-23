@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>SiteLore · the lore of the web</title>
@@ -7,53 +7,71 @@
   <link rel="stylesheet" href="../ui/theme.css">
   <link rel="stylesheet" href="dashboard.css">
 </head>
-<body>
+<body class="mode-simple">
   <aside>
     <div class="brand"><img src="../icons/icon.svg" alt=""><div><span class="lore-title">SiteLore</span><small>Website knowledge base</small></div></div>
     <div class="ornament"><i></i></div>
-    <div class="side-label">Sites</div>
-    <input id="siteFilter" placeholder="Filter sites">
-    <nav id="sites"></nav>
+    <label class="side-label" for="siteFilter">Sites</label>
+    <input id="siteFilter" type="search" placeholder="Filter sites">
+    <nav id="sites" aria-label="Sites"></nav>
     <div id="aiState" class="offline-note"></div>
     <div class="aside-foot">
-      <button id="importBtn">Import</button>
+      <button id="importBtn" title="Load a knowledge base file exported from SiteLore">Import file</button>
       <input type="file" id="importFile" accept=".json" hidden>
       <a href="#" id="optsLink">Settings</a>
     </div>
   </aside>
   <main>
     <header id="siteHeader">
-      <div>
-        <div class="crumb"><span class="sep"></span><span id="siteTitle">Pick a site</span></div>
+      <div class="head-id">
+        <div class="crumb"><span class="sep"></span><h1 id="siteTitle">Pick a site</h1></div>
         <div id="siteMeta" class="muted"></div>
       </div>
       <div class="actions">
-        <button id="scanBtn" title="Extract endpoints from the site's JS, robots.txt and sitemap (local)">Scan JS</button>
-        <button id="huntBtn" title="Find hidden fields, routes, feeds, comments (local)">Find hidden</button>
-        <button id="sketchBtn" title="Re-check sketchy behavior (local)">Risk check</button>
-        <button id="probeBtn" title="GET discovered-but-unseen endpoints (same origin, opt-in)">Probe</button>
-        <button id="analyzeBtn" class="primary" title="Optional: explain endpoints with AI">AI explain</button>
-        <select id="exportSel"><option value="">Export…</option><option value="json">Knowledge base (.json)</option><option value="md">Report (.md)</option><option value="openapi">OpenAPI 3.1 spec (.json)</option><option value="postman">Postman collection (.json)</option></select>
-        <button id="wipeBtn" title="Delete this site's data">Delete</button>
+        <label class="capture" title="Record this site's traffic while you browse it"><span id="captureText">Capture off</span><span class="switch"><input type="checkbox" id="captureToggle"><span></span></span></label>
+        <span class="seg" id="modeSeg" role="group" aria-label="View">
+          <button data-mode="simple" title="The findings in plain words">Simple</button>
+          <button data-mode="expert" title="Every request, endpoint and tool">Expert</button>
+        </span>
+        <button id="checkBtn" class="primary" title="Scan scripts, look for hidden content, identify technologies and re-check the risk. Runs on this device, without AI.">Full check</button>
+        <details class="menu expert-only" id="toolsMenu"><summary>Tools</summary><div>
+          <button id="scanBtn">Scan scripts<small>Addresses, keys and source maps in the site's JS, robots.txt and sitemap</small></button>
+          <button id="huntBtn">Find hidden content<small>Fields never shown, hidden links, comments, feeds</small></button>
+          <button id="sketchBtn">Check behaviour<small>Fingerprinting, leaks, pop-ups, risk score</small></button>
+          <button id="probeBtn">Probe unseen endpoints<small id="probeNote">Sends GET requests to the site</small></button>
+          <button id="analyzeBtn">AI explain<small id="analyzeNote">Optional: plain-English notes on endpoints</small></button>
+        </div></details>
+        <details class="menu" id="exportMenu"><summary>Export</summary><div>
+          <button data-export="summary">Summary<small>The Simple view as a readable page (.md)</small></button>
+          <button data-export="md">Full report<small>Everything, for documentation (.md)</small></button>
+          <button data-export="json">Knowledge base<small>Can be imported again (.json)</small></button>
+          <button data-export="openapi">OpenAPI 3.1<small>API description for other tools (.json)</small></button>
+          <button data-export="postman">Postman collection<small>Ready-made requests (.json)</small></button>
+          <hr>
+          <button id="wipeBtn" class="danger">Delete this site's data</button>
+        </div></details>
       </div>
     </header>
-    <div id="progress" class="progress" hidden><div></div><span></span></div>
-    <nav class="tabs" id="tabs">
+    <div id="progress" class="progress" role="status" hidden><div></div><span></span></div>
+    <nav class="tabs expert-only" id="tabs" aria-label="Expert views">
       <button data-tab="overview" class="on">Overview</button>
+      <span class="tabsep" aria-hidden="true"></span>
       <button data-tab="endpoints">Endpoints</button>
       <button data-tab="requests">Requests</button>
-      <button data-tab="storage">Storage</button>
-      <button data-tab="findings">Findings</button>
-      <button data-tab="sketchy">Risk</button>
       <button data-tab="graphql">GraphQL</button>
       <button data-tab="sockets">Sockets</button>
-      <button data-tab="history">History</button>
       <button data-tab="pages">Pages</button>
+      <span class="tabsep" aria-hidden="true"></span>
+      <button data-tab="findings">Findings</button>
+      <button data-tab="sketchy">Risk</button>
+      <button data-tab="storage">Storage</button>
+      <button data-tab="history">History</button>
+      <span class="tabsep" aria-hidden="true"></span>
       <button data-tab="ask">Ask AI</button>
     </nav>
-    <section id="view"></section>
+    <section id="view" tabindex="-1"></section>
   </main>
-  <div id="drawer" class="drawer" hidden><button class="close" id="drawerClose" title="Close (Esc)">Close</button><div id="drawerBody"></div></div>
+  <div id="drawer" class="drawer" role="dialog" aria-label="Details" tabindex="-1" hidden><button class="close" id="drawerClose" title="Close (Esc)">Close</button><div id="drawerBody"></div></div>
   <script type="module" src="dashboard.js"></script>
 </body>
 </html>

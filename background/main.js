@@ -13,6 +13,7 @@ import * as history from './history.js';
 import * as tech from './tech.js';
 import * as websocket from './websocket.js';
 import * as graphql from './graphql.js';
+import { summarize } from '../lib/summary.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
@@ -29,6 +30,29 @@ function forgetSite(origin) {
   for (const m of [pipeline, storage, sketchy, tech, history, websocket]) m.forget(origin);
 }
 
+/** Every local check in one go: scripts, hidden content, technologies, behaviour. No AI, no probing. */
+const checking = new Map();
+function fullCheck(ctx) {
+  const { origin } = ctx;
+  if (!checking.has(origin)) checking.set(origin, runFullCheck(origin).finally(() => checking.delete(origin)));
+  return checking.get(origin);
+}
+async function runFullCheck(origin) {
+  const steps = [['scripts', discover.scanJS], ['technologies', tech.detectNow], ['hidden content', discover.findHidden], ['behaviour', sketchy.detect]];
+  const failed = [];
+  for (const [name, fn] of steps) {
+    try { await fn({ origin }); } catch (e) { console.error('[sitelore] full check', name, e); failed.push(name); }
+  }
+  const site = await pipeline.getSite(origin);
+  site.lastCheck = Date.now();
+  pipeline.markSiteDirty(origin);
+  await pipeline.flush();
+  const findings = await kb.countByIndex('findings', 'origin', origin);
+  const message = `Full check done: ${findings} finding${findings === 1 ? '' : 's'}${failed.length ? `. Could not check: ${failed.join(', ')}` : ''}`;
+  browser.runtime.sendMessage({ type: 'progress', origin, done: 1, total: 1, label: message }).catch(() => {});
+  return { findings, failed, message };
+}
+
 export const handlers = {
   async getStatus({ origin }) {
     const enabled = await isEnabled(origin);
@@ -36,7 +60,14 @@ export const handlers = {
     const endpointCount = origin ? await kb.countByIndex('endpoints', 'origin', origin) : 0;
     const findingCount = origin ? await kb.countByIndex('findings', 'origin', origin) : 0;
     const hist = origin ? await history.latestChange(origin) : null;
-    return { origin, enabled, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount, history: hist };
+    return { origin, enabled, captureAll: (await getSettings()).captureAll, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount, history: hist };
+  },
+  /** The Simple view's verdict and top findings, for the popup. */
+  async getVerdict({ origin }) {
+    if (!(await pipeline.hasSite(origin))) return null;
+    const [site, endpoints, findings] = [await pipeline.getSite(origin), await pipeline.allEndpoints(origin), await kb.byIndex('findings', 'origin', origin)];
+    const { verdict, notable, needsCheck, lastCheck } = summarize({ site, endpoints, findings });
+    return { verdict, needsCheck, lastCheck, total: notable.length, top: notable.slice(0, 3).map(({ title, severity, label }) => ({ title, severity, label })) };
   },
   async toggleCapture({ origin, on }) {
     await setEnabled(origin, on);
@@ -83,6 +114,7 @@ export const handlers = {
   setUiMode: ({ mode }) => saveSettings({ uiMode: mode === 'expert' ? 'expert' : 'simple' }),
   pageInfo: (ctx) => handlePageInfo(ctx),
   scanJS: needsSite(discover.scanJS),
+  fullCheck: needsSite(fullCheck),
   probe: needsSite(discover.probe),
   findHidden: needsSite(discover.findHidden),
   watchEvents: (ctx) => sketchy.handleWatch(ctx),
@@ -112,9 +144,9 @@ export const handlers = {
   clearChat: ({ origin }) => kb.del('chats', origin),
   async testProvider({ name, cfg }) { return testProvider(name, cfg); },
   listProviders: () => Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { label: v.label, needsKey: v.needsKey }])),
-  async openDashboard({ origin }) {
+  async openDashboard({ origin, tab }) {
     const base = browser.runtime.getURL('dashboard/dashboard.html');
-    const url = base + (origin ? `#${encodeURIComponent(origin)}` : '');
+    const url = base + (origin ? `#${encodeURIComponent(origin)}${tab ? `/${tab}` : ''}` : '');
     // reuse the dashboard that is already open instead of piling up tabs
     const open = (await browser.tabs.query({})).find((t) => t.url?.startsWith(base));
     if (open && browser.tabs.update) {
