@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>SiteLore · settings</title>
@@ -13,55 +13,57 @@
     <div class="ornament"><i></i></div>
 
     <section class="card">
+      <h2>Basics</h2>
+      <label>Dashboard opens in
+        <select id="uiMode"><option value="simple">Simple view: the findings in plain words</option><option value="expert">Expert view: every request, endpoint and tool</option></select></label>
+      <label class="check"><input type="checkbox" id="captureAll"><span>Capture every site I visit<small>Off: only sites you switch on in the popup are recorded. Recommended.</small></span></label>
+      <div class="field">Sites being captured<div id="sitesBox" class="sitelist"></div></div>
+    </section>
+
+    <section class="card">
+      <h2>What to record</h2>
+      <label class="check"><input type="checkbox" id="techDetect"><span>Identify technologies<small>Compares the site with the open-source <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> rules (GPL-3.0). The rules are downloaded from GitHub, about 3.5 MB, and refreshed weekly. Nothing about you or the sites is sent.</small></span></label>
+      <label class="check"><input type="checkbox" id="wsCapture"><span>Live messages (WebSocket)<small>Chat, live prices, notifications. Runs a read-only script inside captured pages. Reload open tabs after switching it on.</small></span></label>
+      <label class="check"><input type="checkbox" id="deepWatch"><span>Deep behaviour watch<small>Also catches fingerprinting through canvas, WebGL and audio, clipboard tricks and pop-ups. Some bot protection notices it, so a few sites may ask for a challenge or break.</small></span></label>
+      <label class="check"><input type="checkbox" id="storeThirdPartyBodies"><span>Responses from other companies’ servers<small>Uses more space. Off: only their addresses and sizes are kept.</small></span></label>
+    </section>
+
+    <section class="card">
+      <h2>Privacy</h2>
+      <p class="muted">Everything stays in this browser. Passwords and card numbers you type are never stored. Exports mask tokens, emails and other personal fields.</p>
+      <label class="check"><input type="checkbox" id="exportStorageValues"><span>Include real cookie and storage values in exports<small>These can log someone in as you. Only switch it on for files you keep to yourself.</small></span></label>
+      <label class="check"><input type="checkbox" id="redactForLLM"><span>Remove secrets before anything is sent to an AI<small>Only matters when you use an AI provider. Recommended.</small></span></label>
+    </section>
+
+    <section class="card">
       <h2>AI <span class="muted">(optional)</span></h2>
-      <p class="offline-note"><b>● SiteLore works fully without AI.</b> Capture, the endpoint map and stats, the hidden finder, the sketchy detector and exports never need a model. Keep the bulk tier on <i>None</i> for 100% local mode, or pick a provider to add plain-English explanations and chat.</p>
-      <p class="muted">API keys are stored only in this browser (<code>storage.local</code>) and are never included in exports.
-        Prompts contain compact schema sketches, not raw traffic, and secrets are redacted when the privacy switch below is on.</p>
-      <div class="tiers">
-        <label>Bulk tier (per-endpoint passes, use something cheap or local)<select id="bulkProvider"></select></label>
-        <label>Synthesis tier (site summary + chat, optional)<select id="synthProvider"></select></label>
+      <p class="offline-note"><b>● SiteLore works fully without AI.</b> A provider only adds plain-English notes on endpoints and the chat.</p>
+      <label>Provider<select id="bulkProvider"></select></label>
+      <div id="aiMore">
+        <p class="muted">API keys are stored only in this browser and never exported. SiteLore sends short descriptions of the site’s data, not raw traffic.</p>
+        <div id="mainProvider"></div>
+        <label>Different provider for the site summary and chat<select id="synthProvider"></select></label>
+        <div id="otherProvider"></div>
+        <div class="row">
+          <label>Most tokens per run <input type="number" id="maxTokensPerRun" min="1000" step="1000"></label>
+          <label>Tokens per call <input type="number" id="batchTokens" min="500" step="500"></label>
+        </div>
+        <p class="muted">Only new or changed endpoints are sent, and repeated questions are answered from a local cache. <button id="clearCache">Clear AI cache</button></p>
       </div>
-      <div id="providers"></div>
     </section>
 
-    <section class="card">
-      <h2>Token budget <span class="muted">(only when AI is on)</span></h2>
+    <details class="card" id="advanced">
+      <summary><h2>Advanced</h2></summary>
+      <label class="check"><input type="checkbox" id="activeProbing"><span>Allow probing<small>Adds a tool to the Expert view that sends GET requests to addresses found in a site’s code. Only use it on sites you own or are authorised to test.</small></span></label>
       <div class="row">
-        <label>Max tokens per Analyze run <input type="number" id="maxTokensPerRun" min="1000" step="1000"></label>
-        <label>Tokens per batch <input type="number" id="batchTokens" min="500" step="500"></label>
+        <label>Pause between probes (ms) <input type="number" id="probeDelayMs" min="200" step="100"></label>
+        <label>Largest response to keep (KB) <input type="number" id="bodyCapKB" min="16" step="16"></label>
       </div>
-      <p class="muted">Only new or changed endpoints are analyzed, and identical prompts are answered from the local cache. <button id="clearCache">Clear AI cache</button></p>
-    </section>
+      <label>Technology rules location (raw <code>src</code> folder of the repository or a fork) <input id="techDbUrl" spellcheck="false"></label>
+      <p><button id="techUpdate">Update rules now</button> <span id="techStatus" class="muted" role="status"></span></p>
+    </details>
 
-    <section class="card">
-      <h2>Technology detection</h2>
-      <p class="muted">SiteLore identifies frameworks, CMSs, servers, CDNs, analytics and other technologies with the open-source
-        <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> fingerprint rules
-        (GPL-3.0, the community-maintained fork of the formerly open-source Wappalyzer rules). The rules are not bundled:
-        they are downloaded once from GitHub (about 3.5 MB, no data about you or your sites is sent) and refreshed weekly.
-        They are matched locally against headers, cookies, script URLs, meta tags, JS globals and DOM selectors of captured sites only.</p>
-      <label class="check"><input type="checkbox" id="techDetect"> Detect technologies with webappanalyzer rules</label>
-      <label>Rules location (raw <code>src</code> folder of the repository or a fork) <input id="techDbUrl" spellcheck="false"></label>
-      <p><button id="techUpdate">Update rules now</button> <span id="techStatus" class="muted"></span></p>
-    </section>
-
-    <section class="card">
-      <h2>Capture</h2>
-      <label class="check"><input type="checkbox" id="captureAll"> Capture on <b>every</b> site (otherwise only sites you switch on in the popup)</label>
-      <label class="check"><input type="checkbox" id="storeThirdPartyBodies"> Keep response bodies from third-party hosts</label>
-      <label class="check"><input type="checkbox" id="redactForLLM"> Redact secrets (tokens, keys, emails in sensitive fields) before sending to an AI</label>
-      <label class="check"><input type="checkbox" id="wsCapture"> WebSocket message capture: record messages on captured sites' sockets (chat, live prices, notifications) <span class="muted">(off by default; hooks WebSocket in the page, read-only. Reload open tabs after turning it on)</span></label>
-      <label class="check"><input type="checkbox" id="deepWatch"> Deep runtime watch: hook canvas/WebGL/audio/clipboard/pop-up APIs to catch fingerprinting <span class="muted">(off by default; anti-bot systems can notice the hooks, so a few sites may challenge or break)</span></label>
-      <label class="check"><input type="checkbox" id="exportStorageValues"> Include raw cookie / storage values in exports (masked by default)</label>
-      <label class="check"><input type="checkbox" id="activeProbing"> Enable the 🛰 Probe button (same-origin GET requests to endpoints found in JS)</label>
-      <div class="row">
-        <label>Body size cap (KB) <input type="number" id="bodyCapKB" min="16" step="16"></label>
-        <label>Delay between probes (ms) <input type="number" id="probeDelayMs" min="200" step="100"></label>
-      </div>
-      <div id="sitesBox"></div>
-    </section>
-
-    <div class="savebar"><button class="primary" id="save">Save settings</button> <span id="saved" class="muted"></span></div>
+    <div class="savebar"><button class="primary" id="save" disabled>Save settings</button> <span id="saved" class="muted" role="status"></span></div>
   </div>
   <script type="module" src="options.js"></script>
 </body>

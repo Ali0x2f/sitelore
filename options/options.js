@@ -1,4 +1,4 @@
-import { send, h } from '../ui/api.js';
+import { send, h, fill } from '../ui/api.js';
 
 const $ = (id) => document.getElementById(id);
 let settings;
@@ -36,59 +36,75 @@ function readRow(row) {
   return out;
 }
 
+const CHECKS = ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'wsCapture'];
+const rows = {}; // provider name -> its form row, kept while you switch between providers
+
 async function load() {
   [settings, providers] = await Promise.all([send('getSettings'), send('listProviders')]);
-  const opts = (sel, withNone) => [
-    ...(withNone ? [h('option', { value: '' }, 'Same as bulk tier')] : [h('option', { value: 'none', selected: !sel || sel === 'none' }, 'None: 100% local, no AI')]),
-    ...Object.entries(providers).map(([k, v]) => h('option', { value: k, selected: sel === k }, v.label)),
-  ];
-  $('bulkProvider').replaceChildren(...opts(settings.llm.bulkProvider));
-  $('synthProvider').replaceChildren(...opts(settings.llm.synthProvider, true));
-  $('providers').replaceChildren(...Object.entries(providers).map(([k, v]) => providerRow(k, v, settings.llm.providers[k] || {})));
+  const opts = (sel, first) => [h('option', { value: first[0], selected: !sel || sel === first[0] }, first[1]), ...Object.entries(providers).map(([k, v]) => h('option', { value: k, selected: sel === k }, v.label))];
+  fill($('bulkProvider'), ...opts(settings.llm.bulkProvider, ['none', 'None: everything stays on this device']));
+  fill($('synthProvider'), ...opts(settings.llm.synthProvider, ['', 'No, use the same one']));
+  for (const [k, v] of Object.entries(providers)) rows[k] = providerRow(k, v, settings.llm.providers[k] || {});
+  showProviders();
+  $('uiMode').value = settings.uiMode === 'expert' ? 'expert' : 'simple';
   $('maxTokensPerRun').value = settings.llm.maxTokensPerRun;
   $('batchTokens').value = settings.llm.batchTokens;
-  for (const k of ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'wsCapture']) $(k).checked = !!settings[k];
+  for (const k of CHECKS) $(k).checked = !!settings[k];
   $('techDbUrl').value = settings.techDbUrl || '';
-  techStatus();
   $('bodyCapKB').value = Math.round(settings.bodyCapBytes / 1024);
   $('probeDelayMs').value = settings.probeDelayMs;
-  $('sitesBox').replaceChildren(
-    h('div', { class: 'muted', style: 'margin-top:10px' }, 'Sites with capture on:'),
-    h('div', { class: 'sitelist' }, ...(settings.enabledSites.length ? settings.enabledSites.map((o) => h('span', { class: 'pill mono' }, o,
-      h('a', { href: '#', style: 'margin-left:6px', onclick: async (e) => { e.preventDefault(); await send('toggleCapture', { origin: o, on: false }); load(); } }, '✕'))) : [h('span', { class: 'muted' }, 'none')])));
+  showSites(settings.enabledSites);
+  techStatus();
 }
+
+/** Only the providers in use are shown. */
+function showProviders() {
+  const main = $('bulkProvider').value;
+  const other = $('synthProvider').value;
+  $('aiMore').hidden = main === 'none';
+  fill($('mainProvider'), rows[main]);
+  fill($('otherProvider'), other && other !== main ? rows[other] : null);
+}
+$('bulkProvider').addEventListener('change', showProviders);
+$('synthProvider').addEventListener('change', showProviders);
+
+function showSites(list) {
+  fill($('sitesBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
+    h('button', { class: 'x', title: `Stop capturing ${o}`, 'aria-label': `Stop capturing ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); } }, '✕'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
+}
+
+// ---- unsaved changes are visible, and leaving asks first
+let dirty = false;
+function setDirty(on) { dirty = on; $('save').disabled = !on; if (on) $('saved').textContent = 'Not saved yet'; }
+document.addEventListener('input', () => setDirty(true));
+window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 
 $('save').onclick = async () => {
   // Firefox requires consent before website content can go to an AI provider. Ask first, inside the click.
   let consent = true;
   if ($('bulkProvider').value !== 'none') {
     try { consent = await browser.permissions.request({ data_collection: ['websiteContent'] }); } catch { consent = true; }
-    if (!consent) $('bulkProvider').value = 'none';
+    if (!consent) { $('bulkProvider').value = 'none'; showProviders(); }
   }
-  const provs = {};
-  document.querySelectorAll('.prov').forEach((row) => { provs[row.dataset.name] = readRow(row); });
-  await send('saveSettings', { patch: {
-    captureAll: $('captureAll').checked,
-    storeThirdPartyBodies: $('storeThirdPartyBodies').checked,
-    redactForLLM: $('redactForLLM').checked,
-    activeProbing: $('activeProbing').checked,
-    exportStorageValues: $('exportStorageValues').checked,
-    deepWatch: $('deepWatch').checked,
-    wsCapture: $('wsCapture').checked,
-    techDetect: $('techDetect').checked,
-    techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
-    bodyCapBytes: Math.max(16, Number($('bodyCapKB').value) || 2048) * 1024,
-    probeDelayMs: Math.max(200, Number($('probeDelayMs').value) || 800),
-    llm: {
-      bulkProvider: $('bulkProvider').value,
-      synthProvider: $('synthProvider').value,
-      maxTokensPerRun: Math.max(1000, Number($('maxTokensPerRun').value) || 60000),
-      batchTokens: Math.max(500, Number($('batchTokens').value) || 3500),
-      providers: provs,
-    },
-  } });
-  $('saved').textContent = consent ? '✓ Saved' : '✓ Saved. AI stays off because the data-sharing permission was declined.';
-  setTimeout(() => { $('saved').textContent = ''; }, 2500);
+  const num = (id, min, fallback) => Math.max(min, Number($(id).value) || fallback);
+  try {
+    await send('saveSettings', { patch: {
+      ...Object.fromEntries(CHECKS.map((k) => [k, $(k).checked])),
+      uiMode: $('uiMode').value,
+      techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
+      bodyCapBytes: num('bodyCapKB', 16, 2048) * 1024,
+      probeDelayMs: num('probeDelayMs', 200, 800),
+      llm: {
+        bulkProvider: $('bulkProvider').value,
+        synthProvider: $('synthProvider').value,
+        maxTokensPerRun: num('maxTokensPerRun', 1000, 60000),
+        batchTokens: num('batchTokens', 500, 3500),
+        providers: Object.fromEntries(Object.entries(rows).map(([k, row]) => [k, readRow(row)])),
+      },
+    } });
+    setDirty(false);
+    $('saved').textContent = consent ? '✓ Saved' : '✓ Saved. AI stays off because sharing website content was declined.';
+  } catch (e) { $('saved').textContent = '⚠ Not saved: ' + e.message; }
 };
 async function techStatus() {
   const s = await send('techDbStatus').catch((e) => ({ error: e.message }));

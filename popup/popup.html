@@ -1,45 +1,35 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
+  <title>SiteLore</title>
   <link rel="stylesheet" href="../ui/theme.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header>
     <div class="brand"><img src="../icons/icon.svg" alt=""><span class="lore-title">SiteLore</span></div>
-    <label class="switch" title="Capture this site"><input type="checkbox" id="toggle"><span></span></label>
+    <label class="capture"><span id="state" class="muted">Capture off</span><span class="switch"><input type="checkbox" id="toggle" aria-label="Capture this site"><span></span></span></label>
   </header>
   <div class="ornament"><i></i></div>
 
-  <div class="term">
-    <div class="row"><span class="k">site</span><span id="origin" class="v">—</span></div>
-    <div class="row"><span class="k">capture</span><span id="state" class="v">—</span></div>
-    <div class="row"><span class="k">ai</span><span id="ai" class="v">—</span></div>
-    <div class="row"><span class="k">history</span><span id="hist" class="v">—</span></div>
-  </div>
+  <div class="site"><b id="origin">—</b><div id="meta" class="muted"></div></div>
 
-  <button id="reload" class="reload" title="Turn capture on for this site and reload the tab without the browser cache, so every request is recorded">Capture &amp; reload</button>
+  <button id="verdict" class="verdict" hidden title="Open the summary"></button>
+
+  <div class="main-actions">
+    <button id="dash" class="primary" hidden>Open the summary</button>
+    <button id="reload" title="Turn capture on for this site and reload the tab without the browser cache, so every request is recorded">Capture &amp; reload</button>
+    <button id="check" hidden title="Scan scripts, look for hidden content and re-check the risk. Runs on this device, without AI.">Full check</button>
+  </div>
+  <div id="msg" class="msg muted" role="status"></div>
 
   <section class="built">
     <div class="built-head"><span class="lore-label">Built with</span><span id="techNote" class="dim"></span></div>
     <div id="tech" class="tech"><span class="muted">Reading the page…</span></div>
   </section>
 
-  <div class="stats" id="stats"></div>
-  <div id="sketchy" class="sketchy" hidden></div>
-  <div class="cats" id="cats"></div>
-
-  <div class="actions">
-    <button id="scan" title="Extract endpoints from JS bundles, robots.txt and the sitemap (no AI)">Scan JS</button>
-    <button id="hunt" title="Run the local hidden-content finder (no AI)">Find hidden</button>
-    <button id="analyze" title="Optional: explain endpoints with an AI model">AI explain</button>
-    <button id="dash" class="primary">Open the lore</button>
-  </div>
-  <div id="msg" class="msg muted"></div>
-
-  <div class="offline-note"><b>● No AI needed.</b> Capture, endpoint map, stats, hidden finder and sketchy detector all run locally. AI only adds explanations.</div>
-  <footer><a href="#" id="opts">Settings</a><span class="dim">·</span><a href="https://github.com/Ali0x2f/sitelore" target="_blank">GitHub</a></footer>
+  <footer><span id="ai" class="ok">● No AI needed</span><span class="links"><a href="#" id="expert">Expert view</a><a href="#" id="opts">Settings</a><a href="https://github.com/Ali0x2f/sitelore" target="_blank" rel="noopener">GitHub</a></span></footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

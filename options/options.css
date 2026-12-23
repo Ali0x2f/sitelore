@@ -1,4 +1,4 @@
-.wrap { max-width: 880px; margin: 0 auto; padding: 30px 24px 90px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 30px 24px 90px; }
 h1 { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 500; margin: 0 0 4px; }
 h1 .sub { font-family: var(--sans); font-size: 15px; letter-spacing: 0; }
 h1 img { width: 34px; }
@@ -11,9 +11,16 @@ label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color:
 label.check { flex-direction: row; align-items: flex-start; gap: 9px; color: var(--text); margin: 8px 0; font-size: 13px; line-height: 1.45; }
 label.check input { margin-top: 3px; }
 .row, .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
-.prov { border-top: 1px solid var(--border); padding: 14px 0; display: grid; grid-template-columns: 150px 1fr 1fr 1.2fr 90px auto; gap: 8px; align-items: end; }
-.prov b { align-self: center; color: var(--text); font-weight: 600; }
-.prov .status { grid-column: 1 / -1; font-size: 12px; min-height: 0; }
+.prov { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 8px 0; display: grid; grid-template-columns: 1.4fr 1fr 1.2fr 90px auto; gap: 10px; align-items: end; }
+.prov b { grid-column: 1 / -1; color: var(--text); font-weight: 600; }
+.prov button { margin-bottom: 6px; }
+.prov .status { grid-column: 1 / -1; font-size: 12px; } .prov .status:empty { display: none; }
 .savebar { position: sticky; bottom: 0; padding: 14px 0; background: linear-gradient(180deg, transparent, var(--bg) 35%); display: flex; align-items: center; gap: 10px; }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
 .sitelist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+label.check small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.5; }
+.field { font-size: 12px; color: var(--muted); margin-top: 14px; }
+.pill .x { border: none; background: none; padding: 0 0 0 7px; font-size: 10px; color: var(--muted); }
+#advanced > summary { cursor: pointer; } #advanced > summary h2 { display: inline-flex; margin: 0; } #advanced[open] > summary { margin-bottom: 12px; }
+@media (max-width: 640px) { .prov, .row { grid-template-columns: 1fr; } .wrap { padding: 18px 14px 70px; } }
