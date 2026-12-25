@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boundQuantifiers, parsePattern, resolveVersion, compile, detect, probeSpec } from '../lib/techdb.js';
+import { boundQuantifiers, parsePattern, resolveVersion, compile, detect, probeSpec, requiredText } from '../lib/techdb.js';
 
 // A tiny database in the webappanalyzer format (the real one is downloaded at runtime).
 const DB = compile({
@@ -59,4 +59,20 @@ test('probeSpec lists JS globals and DOM selectors for the content script', () =
   const spec = probeSpec(DB);
   assert.ok(spec.js.includes('next.version'));
   assert.ok(spec.dom.some((d) => d.sel === '[data-reactroot]'));
+});
+
+test('requiredText only names text that every match contains', () => {
+  assert.deepEqual(requiredText('jquery(?:\\.min)?\\.js(?:\\?ver=([\\d.]+))?'), ['jquery']);
+  assert.deepEqual(requiredText('/WP-(?:content|includes)/'), ['/wp-']);
+  assert.deepEqual(requiredText('cdn\\.shop|static\\.shop\\.io'), ['cdn.shop', 'static.shop.io']);
+  assert.deepEqual(requiredText('colou?r-x{2,3}theme'), ['theme']);
+  assert.deepEqual(requiredText('[|(]widgets+x'), ['widgets']);
+  // nothing certain: always run the expression
+  for (const src of ['', 'a|foobar', '(?:foo|bar)', 'ab?', '\\x41bcdef', '(foo)\\1bar', '^.+$']) assert.equal(requiredText(src), null, src);
+});
+
+test('detect finds matches in any letter case and in later values', () => {
+  const db = compile({ technologies: { Shop: { scriptSrc: '^https://CDN\\.shop\\.io/v([\\d.]+)\\;version:\\1' }, Alt: { html: 'data-foo|data-bar' }, Any: { url: '^.+\\.dev/$' } } });
+  const found = detect(db, { scriptSrc: ['https://a.example/cdn.shop.io/', 'https://cdn.SHOP.io/v2.1/x.js'], html: '<p DATA-BAR>', url: ['https://x.dev/'] });
+  assert.deepEqual(found.map((f) => [f.name, f.version]), [['Alt', ''], ['Any', ''], ['Shop', '2.1/x.js'.slice(0, 3)]]);
 });
