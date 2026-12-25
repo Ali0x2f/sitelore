@@ -334,7 +334,7 @@ popup/ dashboard/ options/ UI (plain HTML/CSS/JS)
 ```
 
 ```bash
-npm test        # node --test tests/ (pure modules)
+npm test        # node --test tests/*.test.mjs (pure modules)
 npm run lint    # web-ext lint
 npm run build   # package as .zip/.xpi
 ```

@@ -12,11 +12,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - name: Unit tests
@@ -28,6 +32,7 @@ jobs:
       - name: Build package
         run: npm run build
       - uses: actions/upload-artifact@v4
+        if: matrix.node == 20 # same package on every version, upload it once
         with:
           name: sitelore-package
           path: web-ext-artifacts/*.zip

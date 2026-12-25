@@ -5,7 +5,7 @@
   "description": "AI-powered Firefox extension that maps every request, API endpoint and JSON on a website into a local knowledge base.",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.mjs",
     "lint": "web-ext lint --warnings-as-errors",
     "start": "web-ext run",
     "build": "web-ext build",
