@@ -65,3 +65,19 @@ test('evidence with backticks or line breaks stays in one code span', () => {
   assert.ok(md.includes('  - evidence: `` fetch(`/api/${id}`) .then(ok) ``\n'));
   assert.ok(md.includes('  - evidence: `plain`\n'));
 });
+
+test('page text is inert in every section, not only findings', () => {
+  const bad = 'x\n# Fake\n<img src=y> ![i](https://t.example/p.png)';
+  const md = markdownReport({
+    site: site({ summary: { overview: `First.\n\n${bad}`, features: [{ name: bad, endpoints: ['GET /a`b'] }] }, tech: { [bad]: { kind: 'cms', version: bad, evidence: bad } } }),
+    endpoints: [ep({ template: '/a`b\n# Fake', ai: { purpose: bad } }), ep({ category: 'websocket', template: '/ws', ws: { in: 1, out: 0, messages: { m: { dir: 'in', type: 'a`b\n# Fake', count: 1 } } } })],
+    history: [{ ts: 1, changes: [{ severity: 'info', title: bad, detail: bad }] }],
+    pages: [{ feeds: [{ href: 'https://shop.example/rss?a=<b>\n# Fake' }] }],
+  });
+  assert.ok(!headings(md).some((h) => h.includes('Fake')));
+  assert.doesNotMatch(md, /<img|(?<!\\)\[i\]/);
+  assert.ok(md.includes('First.\n\nx # Fake'), 'summary paragraphs are kept');
+  assert.ok(md.includes('- `` GET /a`b # Fake `` · 5 hits'));
+  assert.ok(md.includes('⬇ `` a`b # Fake `` ×1'));
+  assert.ok(md.includes('- https://shop.example/rss?a=%3Cb%3E%20#%20Fake'));
+});
