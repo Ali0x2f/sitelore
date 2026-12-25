@@ -359,7 +359,7 @@ npm run build   # package as .zip/.xpi
 
 ## 🤝 Contributing
 
-PRs and issues are welcome! Good first issues: new tech fingerprints (`lib/classify.js`), secret patterns (`lib/jsextract.js`), well-known paths (`background/discover.js`) and new LLM providers (`background/llm/`).
+PRs and issues are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and ground rules. Good first issues: new tech fingerprints (`lib/classify.js`), secret patterns (`lib/jsextract.js`), well-known paths (`background/discover.js`) and new LLM providers (`background/llm/`).
 Keep `lib/` pure and covered by `node --test`.
 
 ## ⭐ Star history

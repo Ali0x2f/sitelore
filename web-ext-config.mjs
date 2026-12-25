@@ -2,7 +2,7 @@
 export default {
   ignoreFiles: [
     'tests', 'scripts', 'docs', '.github',
-    'package.json', 'package-lock.json', 'web-ext-config.mjs', 'live-report.json', 'CHANGELOG.md',
+    'package.json', 'package-lock.json', 'web-ext-config.mjs', 'live-report.json', 'CHANGELOG.md', 'CONTRIBUTING.md',
   ],
   build: { overwriteDest: true, filename: 'sitelore-{version}.zip' },
 };
