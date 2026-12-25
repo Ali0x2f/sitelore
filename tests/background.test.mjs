@@ -8,7 +8,7 @@ const { setInterval: every, setTimeout: later } = globalThis;
 globalThis.setInterval = (...a) => every(...a).unref();
 globalThis.setTimeout = (fn, ms, ...a) => { const t = later(fn, ms, ...a); return ms > 5000 ? t.unref() : t; };
 
-const ev = () => { const fns = []; return { addListener: (f) => fns.push(f), removeListener() {}, fire: (...a) => fns.map((f) => f(...a)) }; };
+const ev = () => { const fns = []; return { addListener: (f) => fns.push(f), removeListener: (f) => { const i = fns.indexOf(f); if (i >= 0) fns.splice(i, 1); }, fns, fire: (...a) => fns.map((f) => f(...a)) }; };
 const store = {};
 const changed = ev();
 const filters = new Map();
@@ -124,6 +124,27 @@ test('streams that stay open are recorded instead of being forgotten', () => {
   capture.sweepPending();
   assert.equal(records.length, 1);
   assert.equal(records[0].status, 200);
+});
+
+test('nothing listens to the browser\'s traffic while no site is captured', async () => {
+  const events = ['onBeforeRequest', 'onSendHeaders', 'onHeadersReceived', 'onBeforeRedirect', 'onCompleted', 'onErrorOccurred'];
+  const counts = () => [...new Set(events.map((e) => wr[e].fns.length))];
+  assert.deepEqual(counts(), [1]);
+  records.length = 0;
+  begin({ requestId: 'i1', url: 'https://site.example/api/slow', documentUrl: 'https://site.example/' });
+  await saveSettings({ enabledSites: [] });
+  await capture.syncCapture();
+  assert.deepEqual(counts(), [0]);
+  await saveSettings({ enabledSites: ['https://site.example'] });
+  await capture.syncCapture();
+  await capture.syncCapture(); // never registered twice
+  assert.deepEqual(counts(), [1]);
+  wr.onCompleted.fire({ requestId: 'i1', statusCode: 200, timeStamp: now(), url: 'https://site.example/api/slow' });
+  assert.equal(records.length, 0); // cut off half-way: dropped, not recorded with parts missing
+  begin({ requestId: 'i2', url: 'https://site.example/api/y', documentUrl: 'https://site.example/' });
+  wr.onHeadersReceived.fire({ requestId: 'i2', statusCode: 204, responseHeaders: [] });
+  wr.onCompleted.fire({ requestId: 'i2', statusCode: 204, timeStamp: now(), url: 'https://site.example/api/y' });
+  assert.equal(records.length, 1);
 });
 
 const withFetch = async (fn, run) => { const real = globalThis.fetch; globalThis.fetch = fn; try { return await run(); } finally { globalThis.fetch = real; } };

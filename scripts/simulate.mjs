@@ -10,7 +10,7 @@ const REPO = pathToFileURL(path.resolve(process.argv[2] || '.')).href;
 const ORIGIN = 'https://shop.test';
 const TAB = { id: 7, url: ORIGIN + '/products' };
 const sender = { tab: TAB };
-const ev = () => { const fns = []; return { addListener: (f) => fns.push(f), removeListener() {}, fns, fire: (...a) => fns.map((f) => f(...a)) }; };
+const ev = () => { const fns = []; return { addListener: (f) => fns.push(f), removeListener: (f) => { const i = fns.indexOf(f); if (i >= 0) fns.splice(i, 1); }, fns, fire: (...a) => fns.map((f) => f(...a)) }; };
 const store = {};
 const storageChanged = ev();
 const filters = new Map();
