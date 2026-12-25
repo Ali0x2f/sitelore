@@ -1,7 +1,7 @@
 // Background entry: wires capture → pipeline and exposes a message API to popup/dashboard/content.
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
-import { startCapture } from './capture.js';
+import { startCapture, syncCapture } from './capture.js';
 import { getSettings, saveSettings, isEnabled, setEnabled } from './settings.js';
 import { originOf, safeUrl } from '../lib/util.js';
 import { handlePageInfo } from './inline.js';
@@ -71,6 +71,7 @@ export const handlers = {
   },
   async toggleCapture({ origin, on }) {
     await setEnabled(origin, on);
+    await syncCapture();
     if (on) { await pipeline.getSite(origin); await syncContentScripts(); injectNow(origin); storage.captureCookies({ origin }).catch(() => {}); }
     await pipeline.flush();
     return { enabled: on };

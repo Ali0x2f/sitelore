@@ -101,12 +101,10 @@ function attachFilter(rec, capBytes) {
   filter.onerror = () => { rec.bodyError = filter.error; rec.bodyDone = true; finish(rec); };
 }
 
-export function startCapture({ onRecord }) {
-  sink = onRecord;
-  const filter = { urls: ['<all_urls>'] };
-  const wr = browser.webRequest;
-
-  wr.onBeforeRequest.addListener((d) => {
+// The blocking listener makes Firefox wait for SiteLore on every response, so all of them are only
+// registered while at least one site is being captured.
+const LISTENERS = {
+  onBeforeRequest: [(d) => {
     if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
     if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
     const topUrl = topUrlOf(d);
@@ -123,9 +121,9 @@ export function startCapture({ onRecord }) {
       urlClassification: d.urlClassification, redirects: [...chain], completed: false, bodyDone: true,
     };
     pending.set(d.requestId, rec);
-  }, filter, ['requestBody']);
+  }, ['requestBody']],
 
-  wr.onSendHeaders.addListener((d) => {
+  onSendHeaders: [(d) => {
     const rec = pending.get(d.requestId);
     if (!rec) return;
     const names = [];
@@ -140,9 +138,9 @@ export function startCapture({ onRecord }) {
     }
     rec.reqHeaderNames = names;   // names only, never values
     rec.auth = [...new Set(auth)];
-  }, filter, ['requestHeaders']);
+  }, ['requestHeaders']],
 
-  wr.onHeadersReceived.addListener((d) => {
+  onHeadersReceived: [(d) => {
     const rec = pending.get(d.requestId);
     if (!rec) return {};
     rec.status = d.statusCode;
@@ -171,9 +169,9 @@ export function startCapture({ onRecord }) {
       attachFilter(rec, settingsCache.bodyCapBytes);
     }
     return {};
-  }, filter, ['blocking', 'responseHeaders']);
+  }, ['blocking', 'responseHeaders']],
 
-  wr.onBeforeRedirect.addListener((d) => {
+  onBeforeRedirect: [(d) => {
     const rec = pending.get(d.requestId);
     if (!rec) return;
     // this hop is finished: record it, and hand the chain to the next hop (same request id)
@@ -186,9 +184,9 @@ export function startCapture({ onRecord }) {
     rec.completed = true;
     rec.bodyDone = true;
     finish(rec);
-  }, filter);
+  }],
 
-  wr.onCompleted.addListener((d) => {
+  onCompleted: [(d) => {
     chains.delete(d.requestId);
     const rec = pending.get(d.requestId);
     if (!rec) return;
@@ -200,9 +198,9 @@ export function startCapture({ onRecord }) {
     rec.duration = Math.round(d.timeStamp - rec.ts);
     rec.finalUrl = d.url;
     finish(rec);
-  }, filter);
+  }],
 
-  wr.onErrorOccurred.addListener((d) => {
+  onErrorOccurred: [(d) => {
     chains.delete(d.requestId);
     const rec = pending.get(d.requestId);
     if (!rec) return;
@@ -211,7 +209,35 @@ export function startCapture({ onRecord }) {
     rec.bodyDone = true;
     rec.duration = Math.round(d.timeStamp - rec.ts);
     finish(rec);
-  }, filter);
+  }],
+};
+
+let listening = false;
+function listen(on) {
+  if (on === listening) return;
+  listening = on;
+  for (const [name, [fn, extra]] of Object.entries(LISTENERS)) {
+    const event = browser.webRequest[name];
+    if (on) event.addListener(fn, { urls: ['<all_urls>'] }, ...(extra ? [extra] : []));
+    else event.removeListener(fn);
+  }
+  if (!on) { pending.clear(); chains.clear(); } // their remaining events will not arrive
+}
+
+/** Apply the current settings now. Callers that reload a page next must not depend on the storage event. */
+export async function syncCapture() {
+  settingsCache = await getSettings();
+  if (started) listen(settingsCache.captureAll || settingsCache.enabledSites.length > 0);
+}
+
+let started = false;
+export function startCapture({ onRecord }) {
+  sink = onRecord;
+  started = true;
+  // registered right away, before the settings are read: Firefox holds back the first requests of a
+  // browser start only for listeners that are added synchronously
+  listen(true);
+  syncCapture().catch((e) => console.error('[sitelore] capture', e));
 
   browser.tabs.onRemoved.addListener((tabId) => tabTop.delete(tabId));
 
@@ -234,5 +260,6 @@ export function sweepPending() {
   }
 }
 
-getSettings().then((s) => { settingsCache = s; });
-browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings?.newValue) settingsCache = { ...settingsCache, ...c.settings.newValue }; });
+browser.storage.onChanged.addListener((c, area) => {
+  if (area === 'local' && c.settings) syncCapture().catch((e) => console.error('[sitelore] capture', e));
+});
