@@ -76,3 +76,26 @@ test('detect finds matches in any letter case and in later values', () => {
   const found = detect(db, { scriptSrc: ['https://a.example/cdn.shop.io/', 'https://cdn.SHOP.io/v2.1/x.js'], html: '<p DATA-BAR>', url: ['https://x.dev/'] });
   assert.deepEqual(found.map((f) => [f.name, f.version]), [['Alt', ''], ['Any', ''], ['Shop', '2.1/x.js'.slice(0, 3)]]);
 });
+
+test('the version a library reports beats one guessed from an address', () => {
+  const db = compile({ technologies: {
+    jQuery: { js: { 'jQuery.fn.jquery': '([\\d.]+)\\;version:\\1' }, scriptSrc: '/(\\d+\\.\\d+\\.\\d+)/jquery[/.-][^u]\\;version:\\1' },
+    Editor: { js: { 'editor.major': '([\\d.]+)\\;version:\\1' }, scriptSrc: 'editor-([\\d.]+)\\.js\\;version:\\1' },
+  } });
+  const plugin = 'https://cdn.example/jquery-validate/1.19.5/jquery.validate.min.js';
+  const version = (signals, name = 'jQuery') => detect(db, signals).find((t) => t.name === name)?.version;
+  assert.equal(version({ scriptSrc: [plugin], js: { 'jQuery.fn.jquery': '3.7.1' } }), '3.7.1');
+  assert.equal(version({ scriptSrc: ['https://x.example/editor-5.10.2.js'], js: { 'editor.major': '5' } }, 'Editor'), '5.10.2');
+  assert.equal(version({ scriptSrc: ['https://x.example/editor-4.10.2.js'], js: { 'editor.major': '5' } }, 'Editor'), '5');
+});
+
+test('two libraries that exclude each other are told apart by the stronger match', () => {
+  const shared = '^(.+)$\\;confidence:0\\;version:\\1';
+  const db = compile({ technologies: {
+    Lodash: { excludes: ['Underscore'], js: { '_.VERSION': shared, '_.differenceBy': '' } },
+    Underscore: { excludes: ['Lodash'], js: { '_.VERSION': shared, '_.restArguments': '' } },
+  } });
+  const found = (js) => detect(db, { js }).map((t) => `${t.name} ${t.version}`);
+  assert.deepEqual(found({ '_.VERSION': '4.17.21', '_.differenceBy': true }), ['Lodash 4.17.21']);
+  assert.deepEqual(found({ '_.VERSION': '1.13.6', '_.restArguments': true }), ['Underscore 1.13.6']);
+});

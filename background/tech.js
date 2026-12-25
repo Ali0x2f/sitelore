@@ -121,7 +121,7 @@ async function run(origin, page = null) {
     }
     const old = site.tech[r.name] || {};
     site.tech[r.name] = {
-      ...old, kind: r.cats[0] || old.kind || 'other', cats: r.cats, version: r.version || old.version || '',
+      ...old, kind: r.cats[0] || old.kind || 'other', cats: r.cats, ...(r.version && (r.reported || !old.reported) ? { version: r.version, reported: r.reported } : { version: old.version || '', reported: !!old.reported }),
       confidence: Math.max(r.confidence, old.confidence || 0), website: r.website, description: truncate(r.description || '', 240), oss: r.oss,
       evidence: truncate(r.evidence.join(' · '), 240), source: SOURCE.name, first: old.first || now, last: now,
     };
