@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please remove tokens, cookies and personal data from anything you paste or attach.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click Capture & reload
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SiteLore version
+      description: Shown in about:addons
+    validations:
+      required: true
+  - type: input
+    id: firefox
+    attributes:
+      label: Firefox version and operating system
+      placeholder: Firefox 140 on Windows 11
+    validations:
+      required: true
+  - type: input
+    id: site
+    attributes:
+      label: Affected site
+      description: Only if it is public and you are happy to share it.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output
+      description: about:debugging → This Firefox → SiteLore → Inspect → Console
+      render: text
