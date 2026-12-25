@@ -40,6 +40,18 @@ The [architecture section](README.md#-architecture) of the README explains what 
 npm run check      # unit tests, end-to-end simulation and lint
 ```
 
+All the checks:
+
+```bash
+npm install        # dev dependencies: fake-indexeddb, linkedom, web-ext
+npm test           # unit tests for the pure modules
+npm run e2e        # runs the real background code against synthetic traffic in Node
+npm run live       # runs it against real public websites (homepage, scripts, robots.txt, sitemap)
+npm run lint       # web-ext lint (addons.mozilla.org rules)
+FIREFOX=/path/to/firefox npm run firefox   # real Firefox, headless, over WebDriver BiDi: local test site
+                                           # (JSON, GraphQL, WebSocket) + public sites with capture off vs on
+```
+
 If you touched capture or content scripts, also run the real-browser test:
 
 ```bash

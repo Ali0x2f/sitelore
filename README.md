@@ -21,7 +21,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 [![No build step](https://img.shields.io/badge/build-none%2C%20plain%20JS-success)](#-architecture)
 [![GitHub stars](https://img.shields.io/github/stars/Ali0x2f/sitelore?style=social)](https://github.com/Ali0x2f/sitelore/stargazers)
 
-[Install](#-install-in-30-seconds) · [No AI needed](#-no-ai-no-problem) · [Features](#-features) · [How it works](#-how-it-works) · [Token savings](#-built-to-save-tokens) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
+[Install](#-install-in-30-seconds) · [No AI needed](#-no-ai-no-problem) · [Features](#-features) · [How it works](#-how-it-works) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
 
 <img src="docs/screenshots/simple.png" alt="SiteLore Simple view: a plain-language verdict, what stands out and who the site shares data with" width="860">
 
@@ -64,6 +64,54 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 - 🔒 **Local-first and private.** Everything lives in your browser's IndexedDB. Run it 100% offline with **Ollama**. Secrets are redacted before any prompt leaves your machine.
 - ⚡ **Zero build.** Plain JavaScript ES modules. Clone it, load it, done.
 
+## 🛠 Install in 30 seconds
+
+```bash
+git clone https://github.com/Ali0x2f/sitelore.git
+```
+
+Requires **Firefox 140 or later** (desktop; 142+ on Android).
+
+1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
+2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
+3. Pin the SiteLore button and open any site. The popup shows **what the site is built with** right away; click **Capture & reload** to start recording it.
+
+> Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
+
+## 🧑‍💻 Usage
+
+1. **Capture.** Open a site, click the toolbar button, choose **Capture & reload** and use the site for a moment.
+2. **Read the summary.** *Open the summary* shows the **Simple view**: a verdict, what stands out and short answers about the site. Click any line for what it means and what you can do.
+3. **Run a full check.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
+4. **Go deeper.** Switch to **Expert** for endpoints, requests, GraphQL, sockets, pages, findings, risk, storage and history. The single checks, the prober and AI are under *Tools*. SiteLore remembers which view you prefer.
+5. **Export.** A readable summary, the full Markdown report, a JSON KB, an OpenAPI 3.1 spec or a Postman collection.
+6. **Ask (optional).** With an AI provider set, *AI explain* shows a token estimate first, then describes new or changed endpoints; *Ask AI* answers questions about the site.
+
+## 🚀 Features
+
+| | Feature | What you get |
+|---|---|---|
+| 🌐 | **Full request capture** | Method, URL, type, status, size, timing, initiator, redirect chain, auth kind (bearer/cookie/api-key: names only, never values) |
+| 🧩 | **Smart classification** | `api` · `graphql` (per operation name) · `auth` · `feed` · `websocket` · `tracker` · `document` · `script` · static assets |
+| 🏗️ | **Technology detection** | ~7,000 technologies with versions (CMS, frameworks, servers, CDNs, analytics, payments…) from the open-source [webappanalyzer](https://github.com/enthec/webappanalyzer) rules, matched locally against headers, cookies, script URLs, meta tags, JS globals and the DOM. [Details](docs/features.md#technology-detection-open-source) |
+| 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
+| 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
+| 🍪 | **Cookies & web storage** | Every cookie via the cookies API (HttpOnly, third-party and partitioned included), localStorage, sessionStorage and IndexedDB names; classified (session, auth token, JWT decoded locally, tracking ID, consent, feature flags, app state…), change tracking, security findings. Values stay local, masked in exports and never sent to AI |
+| 🔌 | **WebSocket messages** | Opt-in capture of socket messages, folded into message types with JSON shapes (socket.io, GraphQL subscriptions, JSON-RPC, SignalR, STOMP, Phoenix, plain JSON) plus a searchable frame log |
+| 🧬 | **GraphQL schema viewer** | Operations the site sends, a schema rebuilt from traffic or fetched by introspection, used vs. never-used fields, SDL download and a query builder |
+| 📦 | **Inline data harvesting** | `__NEXT_DATA__`, `__NUXT__`, Apollo/Redux state, `ld+json`, `application/json` script tags |
+| 🔎 | **JS bundle scanner** | Endpoint strings and template literals, masked secrets (AWS, Google, Stripe, GitHub, Slack, JWT…), source maps |
+| 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
+| 🛰️ | **Opt-in prober** | Same-origin, rate-limited `GET`s to discovered endpoints and well-known paths (`/swagger.json`, `/openapi.json`, `/feed`, `/.well-known/*`) |
+| 🕵️ | **Hidden-content finder** | Fields never rendered, sensitive keys, unused or internal routes, hidden inputs and links, comments, `data-*` URLs, missing headers |
+| 📜 | **Site history** | Every site is snapshotted when it goes quiet and diffed against the last snapshot: new endpoints, new response fields, 200 → 403/404 regressions, new JS builds deployed, tech, third-party, header, cookie and risk changes, on a timeline |
+| 🛡️ | **Sketchy-behavior detector** | Fingerprinting, session replay, keystroke listeners, PII sent to third parties, local-network probing, miners, autofill traps, clipboard and back-button tricks, obfuscated code, plus a 0–100 score |
+| 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
+| 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
+| 🖥️ | **Clean dark UI** | A dark dashboard with restrained gold, dark-fantasy accents, an endpoint path tree, stats strips and fast filters |
+| 📝 | **Plain-language summary** | A verdict, the findings ranked by importance with what they mean and what you can do, and short answers about sharing, storage, hidden content, data, technologies and changes. Built locally from rules, no AI |
+| 📤 | **Export** | A one-page **summary**, the full KB as JSON (import it on another machine), a shareable **Markdown report**, an **OpenAPI 3.1 spec** or a **Postman collection** of the API SiteLore reconstructed |
+
 ## 🔌 No AI? No problem
 
 SiteLore is a recon tool first and an AI tool second. With the default **AI: None** setting:
@@ -101,71 +149,7 @@ What the local endpoint map and stats look like (illustrative):
  ▸ /auth                   auth            2xx·21 4xx·3       5 ep · 24 hits
 ```
 
-## 🚀 Features
-
-| | Feature | What you get |
-|---|---|---|
-| 🌐 | **Full request capture** | Method, URL, type, status, size, timing, initiator, redirect chain, auth kind (bearer/cookie/api-key: names only, never values) |
-| 🧩 | **Smart classification** | `api` · `graphql` (per operation name) · `auth` · `feed` · `websocket` · `tracker` · `document` · `script` · static assets |
-| 🏗️ | **Technology detection** | ~7,000 technologies with versions (CMS, frameworks, servers, CDNs, analytics, payments…) from the open-source [webappanalyzer](https://github.com/enthec/webappanalyzer) rules, matched locally against headers, cookies, script URLs, meta tags, JS globals and the DOM. [Details](#-technology-detection-open-source) |
-| 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
-| 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |
-| 🍪 | **Cookies & web storage** | Every cookie via the cookies API (HttpOnly, third-party and partitioned included), localStorage, sessionStorage and IndexedDB names; classified (session, auth token, JWT decoded locally, tracking ID, consent, feature flags, app state…), change tracking, security findings. Values stay local, masked in exports and never sent to AI |
-| 🔌 | **WebSocket messages** | Opt-in capture of socket messages, folded into message types with JSON shapes (socket.io, GraphQL subscriptions, JSON-RPC, SignalR, STOMP, Phoenix, plain JSON) plus a searchable frame log |
-| 🧬 | **GraphQL schema viewer** | Operations the site sends, a schema rebuilt from traffic or fetched by introspection, used vs. never-used fields, SDL download and a query builder |
-| 📦 | **Inline data harvesting** | `__NEXT_DATA__`, `__NUXT__`, Apollo/Redux state, `ld+json`, `application/json` script tags |
-| 🔎 | **JS bundle scanner** | Endpoint strings and template literals, masked secrets (AWS, Google, Stripe, GitHub, Slack, JWT…), source maps |
-| 🤖 | **robots.txt & sitemap** | Disallowed paths become endpoints; sitemap templates you haven't visited are listed |
-| 🛰️ | **Opt-in prober** | Same-origin, rate-limited `GET`s to discovered endpoints and well-known paths (`/swagger.json`, `/openapi.json`, `/feed`, `/.well-known/*`) |
-| 🕵️ | **Hidden-content finder** | Fields never rendered, sensitive keys, unused or internal routes, hidden inputs and links, comments, `data-*` URLs, missing headers |
-| 📜 | **Site history** | Every site is snapshotted when it goes quiet and diffed against the last snapshot: new endpoints, new response fields, 200 → 403/404 regressions, new JS builds deployed, tech, third-party, header, cookie and risk changes, on a timeline |
-| 🛡️ | **Sketchy-behavior detector** | Fingerprinting, session replay, keystroke listeners, PII sent to third parties, local-network probing, miners, autofill traps, clipboard and back-button tricks, obfuscated code, plus a 0–100 score |
-| 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
-| 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
-| 🖥️ | **Clean dark UI** | A dark dashboard with restrained gold, dark-fantasy accents, an endpoint path tree, stats strips and fast filters |
-| 📝 | **Plain-language summary** | A verdict, the findings ranked by importance with what they mean and what you can do, and short answers about sharing, storage, hidden content, data, technologies and changes. Built locally from rules, no AI |
-| 📤 | **Export** | A one-page **summary**, the full KB as JSON (import it on another machine), a shareable **Markdown report**, an **OpenAPI 3.1 spec** or a **Postman collection** of the API SiteLore reconstructed |
-
-## 🪶 Light touch on pages
-
-SiteLore only injects scripts into sites **you switched capture on for** (registered dynamically, nothing runs elsewhere). Response bodies are teed only for successful first-party text/API responses, never for streams (SSE, NDJSON, gRPC-web). The API-hooking watcher is opt-in. If a site still misbehaves, switch capture off for it and reload.
-
-## 🛠 Install in 30 seconds
-
-```bash
-git clone https://github.com/Ali0x2f/sitelore.git
-```
-
-Requires **Firefox 140 or later** (desktop; 142+ on Android).
-
-1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
-2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
-3. Pin the SiteLore button and open any site. The popup shows **what the site is built with** right away; click **Capture & reload** to start recording it.
-
-> Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
-
-**Development checks**
-
-```bash
-npm install        # dev dependencies: fake-indexeddb, linkedom, web-ext
-npm test           # unit tests for the pure modules
-npm run e2e        # runs the real background code against synthetic traffic in Node
-npm run live       # runs it against real public websites (homepage, scripts, robots.txt, sitemap)
-npm run lint       # web-ext lint (addons.mozilla.org rules)
-FIREFOX=/path/to/firefox npm run firefox   # real Firefox, headless, over WebDriver BiDi: local test site
-                                           # (JSON, GraphQL, WebSocket) + public sites with capture off vs on
-```
-
-## 🧑‍💻 Usage
-
-1. **Capture.** Open a site, click the toolbar button, choose **Capture & reload** and use the site for a moment.
-2. **Read the summary.** *Open the summary* shows the **Simple view**: a verdict, what stands out and short answers about the site. Click any line for what it means and what you can do.
-3. **Run a full check.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
-4. **Go deeper.** Switch to **Expert** for endpoints, requests, GraphQL, sockets, pages, findings, risk, storage and history. The single checks, the prober and AI are under *Tools*. SiteLore remembers which view you prefer.
-5. **Export.** A readable summary, the full Markdown report, a JSON KB, an OpenAPI 3.1 spec or a Postman collection.
-6. **Ask (optional).** With an AI provider set, *AI explain* shows a token estimate first, then describes new or changed endpoints; *Ask AI* answers questions about the site.
-
-## ⚙️ How it works
+## 🔧 How it works
 
 ```mermaid
 flowchart LR
@@ -183,120 +167,26 @@ flowchart LR
     KB --> U["📊 Dashboard · 💬 Ask the KB · 📤 Export"]
 ```
 
-## 🏗️ Technology detection (open source)
-
-SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, web servers, CDNs, analytics, tag managers, payment providers, A/B testing tools and more, with versions when they can be read) using the **[webappanalyzer](https://github.com/enthec/webappanalyzer)** fingerprint rules: an open-source (**GPL-3.0**), community-maintained fork of the rules Wappalyzer published before it went closed-source.
-
-- **Not bundled.** SiteLore stays MIT. The rules are downloaded by your browser from the webappanalyzer repository the first time they are needed (about 3.5 MB, nothing about you or your sites is sent) and refreshed weekly. You can point SiteLore at a fork or a self-hosted copy in Settings, or turn detection off.
-- **Quick glance in the popup, on any site.** Click the SiteLore button: SiteLore reads the open page once (read-only), plus its response headers and cookies, and lists the stack grouped by category (CMS, frameworks, server, CDN, analytics…) with versions. Nothing is stored for sites you aren't capturing.
-- **Matched locally** against what SiteLore already sees on captured sites: document response headers, cookies, script URLs, XHR hosts and page URLs, plus a read-only page probe (meta tags, JS globals, DOM selectors, HTML).
-- **Wappalyzer-compatible engine** (`lib/techdb.js`): versions (`\;version:\1`), confidence, `implies`, `requires`, `requiresCategory` and `excludes`, with bounded quantifiers to avoid ReDoS.
-- A small set of built-in rules still works offline if the rules can't be downloaded.
-
-## 📜 Site history
-
-SiteLore keeps a history for every captured site. When a site goes quiet (45 s without new traffic, at most every 10 minutes) or when you click **Checkpoint now**, it takes a compact snapshot (endpoint templates and response key paths, statuses, tech, third parties, security headers, cookie and storage keys, bundle names, findings, risk score) and compares it with the previous one.
-
-| Change | Example |
-|---|---|
-| New endpoints | `GET /api/v2/admin/stats` (interesting paths are called out) |
-| New response fields | `GET /api/user/{id}` + `password_hash` (sensitive names raise the severity) |
-| Status regressions | `GET /api/feed: 200 → 404` *(removed or renamed?)* · `200 → 403` *(now needs auth)* |
-| New build deployed | `main.3f9a1c.js → main.77aa00.js` (same bundle, new hash) |
-| Stack and third parties | `+ Next.js`, `2 new third-party hosts` |
-| Security headers | `content-security-policy removed` |
-| Cookies and storage | `1 new cookie/storage key: _ga (tracking-id)` |
-| Risk | `Risk score 12 → 41 (sketchy)` |
-
-The first snapshot is a single **baseline** entry. *Changes* (something known is now different) are kept apart from *discoveries* (seen for the first time). History is included in JSON exports and in the Markdown report.
-
-## 🧬 GraphQL schema viewer
-
-The **GraphQL** tab shows the API behind sites that use GraphQL: what the site's UI sends, and, when the server allows it, everything else it could send.
-
-- **From traffic, no extra requests:** every operation the site sent (name, type, root fields, variables, persisted-query hashes), parsed with a built-in GraphQL parser that handles fragments, aliases, batches and truncated bodies.
-- **Schema rebuilt from traffic** when introspection is off: the queries plus the JSON shapes of the answers give the part of the schema the site uses, with real type names from `__typename` (guessed names are marked).
-- **Full schema on request:** *Fetch full schema* sends one introspection query to the site's own endpoint (with your cookies, after you confirm). An open schema is recorded as a finding.
-- **Used vs. never used:** every root field and type field is marked as used by the site or not. *Never used by the site* lists the operations the UI didn't call while you browsed (admin tools, old features, other users' features), with names like `admin`, `role`, `token`, `delete` or `export` flagged.
-- **Browse and search** queries, mutations, subscriptions and types with clickable type links, arguments, defaults, enums and deprecations; **download the schema as SDL**.
-- **Query builder:** *Build query* writes a ready-to-run operation with variables and fields filled in; copy it, copy it as `curl`, or run it. Only **queries** can be run from SiteLore; mutations are copy-only. Requests only go to the site's own domain; optional extra headers (for APIs that need a token) are kept in the tab and never stored.
-
-## 🔌 WebSocket message capture
-
-Firefox only shows extensions the WebSocket *handshake*, never the messages. Turn on **WebSocket capture** (Settings, or the button in the dashboard's **Sockets** tab) and SiteLore records the messages on captured sites' sockets: chat, live prices, notifications, multiplayer state, GraphQL subscriptions.
-
-- **Message types, not a wall of frames.** Each frame is classified by protocol and type, and thousands of frames fold into a short table with a merged JSON shape per type: `⬇ trade ×4,210 {price:num,size:num,side?:str}`, `⬆ subscribe ×3`.
-- **Protocols understood:** plain JSON (`type`/`event`/`action`/`op`… fields), socket.io / engine.io, GraphQL over WebSocket (graphql-ws and subscriptions-transport-ws, with operation names), JSON-RPC, SignalR, STOMP and Phoenix channels. Binary frames are decoded when they are UTF-8, otherwise counted by size.
-- **Frame log** with sent/received filter, type filter and search; click a frame to pretty-print it. The last 5,000 frames per site are kept; busy sockets keep content for 25 frames a second per socket and count the rest.
-- **Read-only.** It hooks `WebSocket.prototype` (`send`, `onmessage`, `addEventListener`) and adds its own listener. Messages are never changed, delayed or blocked; `EventTarget` and the constructor are left alone. It is off by default because it runs inside the page. Sockets opened inside web workers can't be seen.
-- Message types feed the AI endpoint summaries and the Markdown report; exported frames have tokens masked.
-
-## 📐 OpenAPI & Postman export (reverse-engineered API docs)
-
-**Export → OpenAPI 3.1 spec** turns what SiteLore saw into an API description you can open in Swagger UI, Redoc, Insomnia, Bruno or Postman, or feed to code generators and API scanners. **Export → Postman collection** gives the same routes as ready-to-send requests (v2.1, with `{{baseUrl}}`, `{{token}}` and example values).
-
-| From SiteLore | In the spec |
-|---|---|
-| URL templates (`/users/{id}`, `?page&q`) | paths, typed path parameters with real examples, query parameters |
-| Response JSON merged across calls | JSON Schema: types, nullable, formats (uuid, date-time, email, uri), `required` = present every time (seen at least twice) |
-| Request bodies | `requestBody`, JSON or form-encoded |
-| Status codes seen | responses, with a redacted, shortened sample as the example |
-| Authorization / cookies / API-key headers | `securitySchemes` (bearer, basic, session cookie by name, API-key header) |
-| Same route on several hosts (prod, staging, `api.`) | one operation with several `servers` |
-| GraphQL | one operation listing the operation names seen |
-| AI explanations (if enabled) | summary and description |
-| Routes found only in JavaScript | included, marked `x-sitelore.observed: false` (method assumed GET when the code doesn't show it) |
-
-Sensitive fields keep their type but never their values: no examples for passwords, tokens, emails, phone numbers or IPs, and secrets in samples are masked. Third-party endpoints (analytics, ads) are left out. The export is checked against the official OpenAPI 3.1 and Postman v2.1 schemas.
-
-## 🛡️ Sketchy-behavior detector
-
-Network, DOM, cookie and code checks run on every captured site. The optional **deep runtime watch** (off by default, enable it in Settings) starts at `document_start` in every frame. It wraps sensitive browser APIs with Firefox's `exportFunction`, so it **works even under strict CSPs** and **never blocks or changes the page**. It records *which script* called *what*, and combines that with network and DOM signals:
-
-| Category | What it catches |
-|---|---|
-| 🧬 **Fingerprinting** | Canvas readback on small canvases, WebGL `UNMASKED_RENDERER`, `OfflineAudioContext`, font probing (`measureText` floods), navigator enumeration, `getBattery`, WebRTC IP leaks, known fingerprinting vendors. Flagged only when **combined** per script |
-| 🎯 **Tracking & PII leaks** | Emails or personal fields in requests to third parties (masked), cookie-sync redirect chains, tracker swarms |
-| ⌨️ **Keylogging & input capture** | Session-replay vendors, third-party keystroke listeners, third-party scripts reading password/email/card fields, **hidden autofill-harvesting inputs** |
-| 🌐 **Network abuse** | Public pages probing `localhost`/LAN (port scanning), crypto-miners (known pools and the WASM + CPU-core pattern), raw-IP and punycode hosts, abuse-prone TLDs, invisible third-party iframes, mixed content |
-| 🎭 **Manipulation** | Pop-ups without a click, back-button hijacking (`pushState` floods), clipboard reads and silent writes, permission prompts on load, transparent click-jacking overlays, multi-site redirect chains |
-| 🧩 **Code tricks** | Obfuscated bundles (obfuscator.io `_0x…`, packers, JSFuck, escaped strings), anti-debugging `debugger` loops, third-party `eval`. Plain minified code is **not** flagged |
-
-Every finding has a severity. The score caps each category so one noisy area can't dominate: 🟢 Clean · 🟡 Watch · 🟠 Sketchy · 🔴 Hostile. The score shows in the popup, the overview and its own dashboard tab, and the findings feed the AI's site summary.
-
-## 💸 Built to save tokens
-
-Most "AI + traffic" tools paste raw JSON into a prompt and burn thousands of tokens per request. SiteLore does the heavy lifting **locally** and sends the model only a distilled view:
-
-| Technique | Effect |
-|---|---|
-| **Local first** | Classification, templating, fingerprinting, dedupe and hidden-field detection run in plain JS with no AI |
-| **Static roll-up** | 300 images become one line: `image:300/4.2 MB` |
-| **Dedupe by template** | 500 calls to `/api/items/{id}` become **1** line with a hit count |
-| **Schema, not samples** | `{id:int,title:str,owner:{email*:email},tags:[str]}` instead of 40 KB of JSON |
-| **Compact notation** | `GET /api/items/{id} api 200×12 json auth:bearer \| res:{…}` |
-| **Incremental** | Each endpoint stores a hash of its schema; unchanged endpoints are **never** re-sent |
-| **Response cache** | Identical prompts are answered from IndexedDB at 0 tokens |
-| **Batching** | Many endpoints per call, packed up to a token budget |
-| **Hierarchical summaries** | Endpoints roll up into groups, groups into the site summary, so big sites stay small |
-| **Model tiers** | A cheap or local model handles bulk passes; an optional strong model writes the synthesis |
-| **Retrieval for chat** | BM25 picks only the ~12 most relevant endpoints for each question |
-| **Guardrails** | Token and cost estimate before every run, plus a hard per-run token cap |
-
 ## 🤖 AI providers
 
-AI is **optional and off by default**. Configure a provider in **Settings** (keys stay in `browser.storage.local` and are never exported).
+AI is **optional and off by default**. Pick a provider in **Settings**: **Ollama** (local, no key), **DeepSeek**, **Google Gemini**, **Anthropic Claude** or any **OpenAI-compatible** endpoint. Keys stay in your browser and are never exported.
 
-| Provider | Key | Default model | Notes |
-|---|---|---|---|
-| **None** (default) | none | — | 100% local mode: everything except explanations and chat |
-| **Ollama** (local) | none | `llama3.1:8b` | 100% offline. SiteLore strips the `Origin` header for localhost, so **no `OLLAMA_ORIGINS` setup** is needed |
-| **DeepSeek** | ✅ | `deepseek-chat` | OpenAI-compatible endpoint, very cheap for bulk passes |
-| **Google Gemini** | ✅ | `gemini-2.5-flash` | JSON mode via `responseMimeType` |
-| **OpenAI-compatible** | optional | `gpt-4o-mini` | Works with OpenAI, OpenRouter, LM Studio, vLLM, Groq, Together… (just change the base URL) |
-| **Anthropic Claude** | ✅ | `claude-sonnet-5-6` | Great for the synthesis tier |
+SiteLore sends short, deduplicated schema sketches instead of raw traffic, caches answers and shows a token estimate before each run. See [default models and token savings](docs/ai.md).
 
-Every provider has a **Test** button. Models are just text fields, so use whatever your account offers.
+## 📚 Learn more
+
+- [Technology detection (open source)](docs/features.md#technology-detection-open-source): about 7,000 technologies with versions, matched locally
+- [Site history](docs/features.md#site-history): what changed since your last visit
+- [GraphQL schema viewer](docs/features.md#graphql-schema-viewer): operations, schema and the fields the site never uses
+- [WebSocket message capture](docs/features.md#websocket-message-capture): messages folded into types with JSON shapes
+- [OpenAPI & Postman export (reverse-engineered API docs)](docs/features.md#openapi--postman-export-reverse-engineered-api-docs): turn captured traffic into API docs
+- [Sketchy-behavior detector](docs/features.md#sketchy-behavior-detector): what is checked and how the score works
+- [AI providers](docs/ai.md#ai-providers) and [how SiteLore saves tokens](docs/ai.md#built-to-save-tokens)
+- [Privacy policy](PRIVACY.md) and [changelog](CHANGELOG.md)
+
+## 🪶 Light touch on pages
+
+SiteLore only injects scripts into sites **you switched capture on for** (registered dynamically, nothing runs elsewhere). Response bodies are teed only for successful first-party text/API responses, never for streams (SSE, NDJSON, gRPC-web). The API-hooking watcher is opt-in. If a site still misbehaves, switch capture off for it and reload.
 
 ## 🎯 Use cases
 
