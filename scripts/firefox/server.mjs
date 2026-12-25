@@ -35,6 +35,10 @@ export function startServer(port = 0) {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-powered-by': 'Express' }); res.end(PAGE); return; }
+    // a page with an outdated library, plus small stand-ins for the downloaded lists
+    if (u.pathname === '/old-jquery' || u.pathname === '/new-jquery') { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!DOCTYPE html><title>jq</title><script>window.jQuery = { fn: { jquery: '${u.pathname === '/old-jquery' ? '3.4.1' : '3.7.1'}' } };</script>`); return; }
+    if (u.pathname === '/vulns.json') { res.end(JSON.stringify({ jquery: { vulnerabilities: [{ atOrAbove: '1.0.3', below: '3.5.0', severity: 'high', identifiers: { CVE: ['CVE-2020-11023'], summary: 'XSS' }, info: [] }] } })); return; }
+    if (u.pathname.startsWith('/rules/')) { res.end(u.pathname.endsWith('/j.json') ? JSON.stringify({ jQuery: { cats: [59], js: { 'jQuery.fn.jquery': '([\\d.]+)\\;version:\\1' } } }) : u.pathname.endsWith('/categories.json') ? '{"59":{"name":"JavaScript libraries"}}' : '{}'); return; }
     const m = u.pathname.match(/^\/api\/items\/(\d+)$/);
     if (m) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ id: +m[1], name: 'Lamp ' + m[1], price: 10 * m[1], tags: ['light'], owner: { id: 7, email: 'owner@example.com' } })); return; }
     if (u.pathname === '/graphql') {

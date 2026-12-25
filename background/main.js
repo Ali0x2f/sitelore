@@ -13,6 +13,7 @@ import * as history from './history.js';
 import * as tech from './tech.js';
 import { getLogos } from './logos.js';
 import * as vulns from './vulns.js';
+import * as alerts from './alerts.js';
 import * as websocket from './websocket.js';
 import * as graphql from './graphql.js';
 import { summarize } from '../lib/summary.js';
@@ -133,6 +134,7 @@ export const handlers = {
   detectTech: needsSite(tech.detectNow),
   techDbStatus: () => tech.status(),
   updateTechDb: () => tech.updateDb(),
+  muteVulns: (ctx) => alerts.mute(ctx),
   techVulns: (ctx) => vulns.lookup(ctx),
   techLogos: (ctx) => getLogos(ctx),
   techGlance: ({ tabId }) => tech.glance({ tabId }),
@@ -203,6 +205,8 @@ async function updateBadge() {
 }
 browser.tabs.onActivated.addListener(updateBadge);
 browser.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status === 'complete') updateBadge(); });
+
+alerts.start();
 
 // Ollama rejects requests carrying a moz-extension:// Origin unless OLLAMA_ORIGINS is set.
 // Strip Origin from our own (tabId -1) calls to localhost so it works out of the box.

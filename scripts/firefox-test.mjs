@@ -64,7 +64,16 @@ try {
   // background page opens the options page once; the driver then works inside that tab.
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'sitelore-ext-'));
   fs.cpSync(ROOT, copy, { recursive: true, filter: (src) => !/[\\/](node_modules|\.git|firefox-shots|web-ext-artifacts|docs|tests)$/.test(src) });
-  fs.writeFileSync(path.join(copy, 'background/test-open.js'), "browser.tabs.create({ url: browser.runtime.getURL('options/options.html') });\n");
+  // headless Firefox has no desktop to show notifications on and drops them at once, so the calls it accepts are recorded
+  fs.writeFileSync(path.join(copy, 'background/test-open.js'), `browser.tabs.create({ url: browser.runtime.getURL('options/options.html') });
+window.sentNotes = [];
+const create = browser.notifications.create.bind(browser.notifications);
+browser.notifications.create = async (id, n) => { const r = await create(id, n); window.sentNotes.push({ id: r, text: n.title + ' / ' + n.message }); return r; };
+browser.notifications.onShown.addListener((id) => window.sentNotes.push({ shown: id }));
+browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ closed: id }));
+`);
+  const vulnsJs = path.join(copy, 'lib/vulns.js'); // the vulnerability list comes from the local server
+  fs.writeFileSync(vulnsJs, fs.readFileSync(vulnsJs, 'utf8').replace(/url: 'https:[^']+jsrepository[^']+'/, `url: '${LOCAL}/vulns.json'`));
   const bg = path.join(copy, 'background/background.html');
   fs.writeFileSync(bg, fs.readFileSync(bg, 'utf8').replace('</body>', '<script src="test-open.js"></script></body>'));
   const { extension } = await bidi('webExtension.install', { extensionData: { type: 'path', path: copy } });
@@ -137,6 +146,31 @@ try {
   ok('storage snapshot arrives', !!storage, JSON.stringify(storage).slice(0, 100));
   const pages = await call('getPages', { origin: LOCAL });
   ok('page info (JSON-LD) captured', JSON.stringify(pages).includes('Test Lamps'), `${pages?.length} pages`);
+
+  // vulnerability alerts: icon mark and notification as soon as the page has loaded
+  const techUrl = (await call('getSettings')).techDbUrl;
+  await call('saveSettings', { patch: { techDbUrl: LOCAL + '/rules' } });
+  await call('updateTechDb');
+  const badge = () => evaluate(extTab, `browser.browserAction.getBadgeText({ tabId: ${siteTabId} })`);
+  const notes = () => evaluate(extTab, 'browser.runtime.getBackgroundPage().then((w) => w.sentNotes)');
+  await nav(site, LOCAL + '/old-jquery');
+  for (let i = 0; i < 20 && await badge() !== '!'; i++) await sleep(150);
+  const title = await evaluate(extTab, `browser.browserAction.getTitle({ tabId: ${siteTabId} })`);
+  ok('a vulnerable library marks the toolbar icon', await badge() === '!' && title.includes('jQuery 3.4.1'), title);
+  await sleep(400);
+  const sent = await notes();
+  ok('and sends one notification that Firefox accepts', sent.filter((n) => n.text).length === 1 && /jQuery 3\.4\.1/.test(sent.find((n) => n.text).text), JSON.stringify(sent));
+  await call('muteVulns', { origin: LOCAL, on: true });
+  await sleep(300);
+  ok('muting the site clears the mark', await badge() !== '!');
+  await call('muteVulns', { origin: LOCAL, on: false, tabId: siteTabId });
+  ok('and unmuting brings it back', await badge() === '!');
+  await nav(site, LOCAL + '/new-jquery');
+  await sleep(1500);
+  ok('an up-to-date version is not marked', await badge() !== '!');
+  await call('saveSettings', { patch: { techDbUrl: techUrl } });
+  await nav(site, LOCAL + '/');
+  await waitFor(site, `document.title === 'DONE'`);
 
   // popup glance: what the toolbar popup asks for
   let glance;

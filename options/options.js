@@ -37,6 +37,7 @@ function readRow(row) {
 }
 
 const CHECKS = ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'techLogosAll', 'wsCapture'];
+const SELECTS = ['vulnCheck', 'vulnBadge', 'vulnNotify', 'vulnRepeat'];
 const rows = {}; // provider name -> its form row, kept while you switch between providers
 
 async function load() {
@@ -50,6 +51,8 @@ async function load() {
   $('maxTokensPerRun').value = settings.llm.maxTokensPerRun;
   $('batchTokens').value = settings.llm.batchTokens;
   for (const k of CHECKS) $(k).checked = !!settings[k];
+  for (const k of SELECTS) $(k).value = settings[k];
+  showMuted(settings.vulnMuted);
   $('techDbUrl').value = settings.techDbUrl || '';
   $('bodyCapKB').value = Math.round(settings.bodyCapBytes / 1024);
   $('probeDelayMs').value = settings.probeDelayMs;
@@ -73,6 +76,11 @@ function showSites(list) {
     h('button', { class: 'x', title: `Stop capturing ${o}`, 'aria-label': `Stop capturing ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); } }, '✕'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
 }
 
+function showMuted(list) {
+  fill($('mutedBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
+    h('button', { class: 'x', title: `Turn alerts on for ${o}`, 'aria-label': `Turn alerts on for ${o}`, onclick: async () => { await send('muteVulns', { origin: o, on: false }); showMuted((await send('getSettings')).vulnMuted); } }, '✕'))) : [h('span', { class: 'muted' }, 'None. Mute a site from the toolbar popup.')]));
+}
+
 // ---- unsaved changes are visible, and leaving asks first
 let dirty = false;
 function setDirty(on) { dirty = on; $('save').disabled = !on; if (on) $('saved').textContent = 'Not saved yet'; }
@@ -90,6 +98,7 @@ $('save').onclick = async () => {
   try {
     await send('saveSettings', { patch: {
       ...Object.fromEntries(CHECKS.map((k) => [k, $(k).checked])),
+      ...Object.fromEntries(SELECTS.map((k) => [k, $(k).value])),
       uiMode: $('uiMode').value,
       techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
       bodyCapBytes: num('bodyCapKB', 16, 2048) * 1024,

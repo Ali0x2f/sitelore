@@ -6,6 +6,7 @@ import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { getSettings, isEnabled } from './settings.js';
 import { compile, detect, probeSpec, SOURCE, techCategory } from '../lib/techdb.js';
+import { LIBRARIES } from '../lib/vulns.js';
 import { safeUrl, truncate } from '../lib/util.js';
 
 const STALE_MS = 7 * 24 * 3600 * 1000;
@@ -201,6 +202,26 @@ async function tabCookies(url) {
 }
 
 const shape = (r) => ({ name: r.name, version: r.version || '', cats: r.cats || [], confidence: r.confidence, website: r.website, description: truncate(r.description || '', 200), evidence: truncate((Array.isArray(r.evidence) ? r.evidence.join(' · ') : r.evidence) || '', 200) });
+
+let quick = null; // { db, spec } limited to the libraries with a vulnerability list, rebuilt when the rules change
+
+/** Libraries on a page that can have known vulnerabilities, with their versions. Reads no text or HTML. */
+export async function quickCheck(tabId) {
+  if (!(await loadDb()) && downloading) await downloading.catch(() => {}); // first run: wait for the rules
+  if (!db) return [];
+  if (quick?.from !== db) {
+    const techs = db.techs.filter((t) => Object.hasOwn(LIBRARIES, t.name));
+    const small = { ...db, techs, byName: new Map(techs.map((t) => [t.name, t])) };
+    quick = { from: db, db: small, spec: probeSpec(small) };
+  }
+  let page;
+  try {
+    await browser.tabs.executeScript(tabId, { file: '/content/techprobe.js', runAt: 'document_end' });
+    [page] = await browser.tabs.executeScript(tabId, { code: `globalThis.__siteloreTechProbe(${JSON.stringify(quick.spec)}, { light: true })`, runAt: 'document_end' });
+  } catch { return []; } // privileged pages refuse scripts
+  if (!page) return [];
+  return detect(quick.db, { js: page.js, dom: page.dom, scriptSrc: page.scriptSrc }).filter((t) => t.version).map(({ name, version }) => ({ name, version }));
+}
 
 export async function glance({ tabId }) {
   const s = await getSettings();
