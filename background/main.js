@@ -11,6 +11,7 @@ import * as sketchy from './sketchy.js';
 import * as storage from './storage.js';
 import * as history from './history.js';
 import * as tech from './tech.js';
+import { getLogos } from './logos.js';
 import * as websocket from './websocket.js';
 import * as graphql from './graphql.js';
 import { summarize } from '../lib/summary.js';
@@ -131,6 +132,7 @@ export const handlers = {
   detectTech: needsSite(tech.detectNow),
   techDbStatus: () => tech.status(),
   updateTechDb: () => tech.updateDb(),
+  techLogos: (ctx) => getLogos(ctx),
   techGlance: ({ tabId }) => tech.glance({ tabId }),
   wsFrames: (ctx) => websocket.handleFrames(ctx),
   getWsFrames: (ctx) => websocket.getFrames(ctx),

@@ -8,6 +8,7 @@ SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, we
 
 - **Not bundled.** SiteLore stays MIT. The rules are downloaded by your browser from the webappanalyzer repository the first time they are needed (about 3.5 MB, nothing about you or your sites is sent) and refreshed weekly. You can point SiteLore at a fork or a self-hosted copy in Settings, or turn detection off.
 - **Quick glance in the popup, on any site.** Click the SiteLore button: SiteLore reads the open page once (read-only), plus its response headers and cookies, and lists the stack grouped by category (CMS, frameworks, server, CDN, analytics…) with versions. Nothing is stored for sites you aren't capturing.
+- **Logos** come from the same repository. The common ones (about 330, 1 MB) are downloaded once as a fixed set, so the download says nothing about the sites you visit. Others show a letter, unless you allow SiteLore to fetch them as they are found (Settings).
 - **Matched locally** against what SiteLore already sees on captured sites: document response headers, cookies, script URLs, XHR hosts and page URLs, plus a read-only page probe (meta tags, JS globals, DOM selectors, HTML).
 - **Wappalyzer-compatible engine** (`lib/techdb.js`): versions (`\;version:\1`), confidence, `implies`, `requires`, `requiresCategory` and `excludes`, with bounded quantifiers to avoid ReDoS.
 - A small set of built-in rules still works offline if the rules can't be downloaded.

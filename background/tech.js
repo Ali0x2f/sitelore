@@ -69,6 +69,12 @@ export async function status() {
   return { enabled: !!s.techDetect, source: SOURCE, ...(meta || {}), downloading: !!downloading };
 }
 
+/** Logo file of each technology in the loaded rules, and where the rules came from (null = no rules yet). */
+export async function logoSource() {
+  if (!(await getSettings()).techDetect || !(await loadDb())) return null;
+  return { base: meta.base || SOURCE.base, fileOf: (name) => db.byName.get(name)?.icon };
+}
+
 function sig(origin) {
   if (!signals.has(origin)) signals.set(origin, { headers: {}, scriptSrc: new Set(), xhr: new Set(), url: new Set() });
   return signals.get(origin);
