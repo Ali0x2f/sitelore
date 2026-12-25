@@ -1,5 +1,6 @@
 import { send, h, timeAgo, fill } from '../ui/api.js';
 import { logo } from '../ui/logo.js';
+import { loadVulns, vulnOf, vulnTag } from '../ui/vuln.js';
 import { categoryRank } from '../lib/techdb.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,12 +31,16 @@ function renderTech(r) {
     groups.get(c).push(t);
   }
   const rows = [...groups].sort((a, b) => catRank(a[0]) - catRank(b[0]) || b[1].length - a[1].length);
-  const shown = rows.slice(0, 7);
-  const hiddenCount = rows.slice(7).reduce((n, [, l]) => n + l.length, 0);
+  // a vulnerable version is never hidden behind "+n"
+  const bad = (t) => !!vulnOf(t.name, t.version);
+  for (const [, list] of rows) list.sort((a, b) => bad(b) - bad(a));
+  const visible = ([, list], i) => i < 7 || list.some(bad);
+  const shown = rows.filter(visible);
+  const hiddenCount = rows.filter((r, i) => !visible(r, i)).reduce((n, [, l]) => n + l.length, 0);
   const chip = (t) => h('span', {
     class: 'chip',
     title: [t.description, t.evidence && `Evidence: ${t.evidence}`, t.confidence < 100 && `Confidence ${t.confidence}%`].filter(Boolean).join('\n'),
-  }, logo(t.name), t.name, t.version ? h('i', {}, ' ' + t.version) : null);
+  }, logo(t.name), t.name, t.version ? h('i', {}, ' ' + t.version) : null, vulnTag(t.name, t.version));
   const row = ([cat, list]) => h('div', { class: 'tech-row' },
     h('span', { class: 'tech-cat', title: cat }, cat),
     h('span', { class: 'tech-list' }, ...list.slice(0, 4).map(chip), list.length > 4 ? h('span', { class: 'dim' }, `+${list.length - 4}`) : null));
@@ -50,6 +55,7 @@ async function glance() {
   try {
     const r = await send('techGlance', { tabId: tab.id });
     renderTech(r);
+    if (r.items.length) loadVulns(r.items).then((news) => { if (news) renderTech(r); });
     if (r.pending && glanceTry++ < 30) setTimeout(glance, 2000);
   } catch (e) { fill($('tech'), h('span', { class: 'muted' }, '⚠ ' + e.message)); }
 }

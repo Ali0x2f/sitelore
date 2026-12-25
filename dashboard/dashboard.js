@@ -1,5 +1,6 @@
 import { send, h, timeAgo, loreBanner, fill } from '../ui/api.js';
 import { logo } from '../ui/logo.js';
+import { loadVulns, vulnTag, vulnDetails } from '../ui/vuln.js';
 import { groupKey } from '../lib/compact.js';
 import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate, shellQuote, originOf } from '../lib/util.js';
@@ -645,6 +646,13 @@ function endpointStats(list) {
 
 /** Technologies grouped by category (webappanalyzer categories, or SiteLore's built-in kinds). */
 function techCard(s) {
+  const card = techCardNow(s);
+  const items = Object.entries(s.tech || {}).map(([name, t]) => ({ name, version: t.version }));
+  loadVulns(items).then((news) => { if (news && card.isConnected) card.replaceWith(techCardNow(s)); });
+  return card;
+}
+
+function techCardNow(s) {
   const groups = {};
   for (const [name, t] of Object.entries(s.tech || {})) (groups[techCategory(t)] ||= []).push([name, t]);
   const src = s.techSource;
@@ -653,7 +661,7 @@ function techCard(s) {
     Object.keys(groups).length ? h('div', { class: 'techgrid' }, ...Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0])).map(([kind, list]) =>
       h('div', { class: 'techgroup' }, h('div', { class: 'techcat' }, kind),
         ...list.sort((a, b) => a[0].localeCompare(b[0])).map(([name, t]) => h('div', { class: 'tech click', onclick: () => openTech(name, t), title: t.description || t.evidence || '' },
-          logo(name), h('span', { class: 'name' }, name), t.version ? h('span', { class: 'ver' }, t.version) : null,
+          logo(name), h('span', { class: 'name' }, name), t.version ? h('span', { class: 'ver' }, t.version) : null, vulnTag(name, t.version),
           t.confidence && t.confidence < 100 ? h('span', { class: 'dim' }, ` ${t.confidence}%`) : null)))))
       : h('div', { class: 'muted' }, 'Nothing detected yet. Reload a page with capture on.'),
     h('div', { class: 'techsrc muted' },
@@ -672,7 +680,8 @@ function openTech(name, t) {
       h('dt', {}, 'Confidence'), h('dd', {}, `${t.confidence ?? 100}%`),
       h('dt', {}, 'Evidence'), h('dd', { class: 'mono' }, (t.evidence || '—').split(' · ').join('\n')),
       h('dt', {}, 'Website'), h('dd', {}, t.website ? h('a', { href: t.website, target: '_blank', rel: 'noopener' }, t.website) : '—'),
-      h('dt', {}, 'First / last seen'), h('dd', {}, `${timeAgo(t.first)} / ${timeAgo(t.last || t.first)}`)));
+      h('dt', {}, 'First / last seen'), h('dd', {}, `${timeAgo(t.first)} / ${timeAgo(t.last || t.first)}`)),
+    vulnDetails(name, t.version));
   showDrawer();
 }
 
