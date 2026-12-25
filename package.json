@@ -19,7 +19,7 @@
   "devDependencies": {
     "fake-indexeddb": "^6.0.0",
     "linkedom": "^0.18.0",
-    "web-ext": "^8.10.0"
+    "web-ext": "^10.10.0"
   },
   "engines": {
     "node": ">=20"
