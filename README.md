@@ -93,6 +93,7 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 |---|---|---|
 | 🌐 | **Full request capture** | Method, URL, type, status, size, timing, initiator, redirect chain, auth kind (bearer/cookie/api-key: names only, never values) |
 | 🧩 | **Smart classification** | `api` · `graphql` (per operation name) · `auth` · `feed` · `websocket` · `tracker` · `document` · `script` · static assets |
+| 🚨 | **Vulnerability alerts** | The toolbar icon is marked, and Firefox can notify you, as soon as a page loads a JavaScript library version with known vulnerabilities ([Retire.js](https://github.com/RetireJS/retire.js) list, compared on your device). [Details](docs/features.md#technology-detection-open-source) |
 | 🏗️ | **Technology detection** | ~7,000 technologies with versions (CMS, frameworks, servers, CDNs, analytics, payments…) from the open-source [webappanalyzer](https://github.com/enthec/webappanalyzer) rules, matched locally against headers, cookies, script URLs, meta tags, JS globals and the DOM. [Details](docs/features.md#technology-detection-open-source) |
 | 🧬 | **Endpoint templating** | `/users/123/posts?page=2` → `/users/{id}/posts?page`, plus UUIDs, ObjectIds, hashes, JWTs, slugs |
 | 📐 | **Schema inference** | Merged JSON shapes across responses, optional/nullable keys, id-keyed maps collapsed, sensitive keys flagged |

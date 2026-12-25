@@ -49,13 +49,33 @@ function renderTech(r) {
   fill($('techNote'), h('a', { href: r.source.repo, target: '_blank', title: `Open-source fingerprints: ${r.source.name} (${r.source.license})` }, r.source.name));
 }
 
+/** Why the toolbar icon is marked, and the switch to stop alerts for this site. */
+async function renderVulns(items) {
+  const bad = items.map((t) => ({ ...t, v: vulnOf(t.name, t.version) })).filter((t) => t.v);
+  const box = $('vulns');
+  box.hidden = !bad.length;
+  if (!bad.length) return;
+  const s = await send('getSettings');
+  const muted = s.vulnMuted.includes(origin);
+  const alerts = s.vulnCheck !== 'off' && (s.vulnBadge !== 'never' || s.vulnNotify !== 'never');
+  const toggle = h('a', { href: '#', id: 'mute', onclick: async (e) => {
+    e.preventDefault();
+    try { await send('muteVulns', { origin, on: !muted, tabId: tab.id }); await renderVulns(items); } catch (err) { flash('⚠ ' + err.message); }
+  } }, muted ? 'Turn alerts on for this site' : 'Mute alerts for this site');
+  fill(box, h('b', {}, 'Known vulnerabilities'),
+    ...bad.slice(0, 5).map((t) => h('span', { class: 'vline' }, h('i', { class: `sev-dot sev-${t.v.severity}` }),
+      `${t.name} ${t.version}: ${t.v.severity}${t.v.fixed ? `, fixed in ${t.v.fixed}` : ', no fix in this release line'}`)),
+    bad.length > 5 ? h('span', { class: 'dim' }, `and ${bad.length - 5} more`) : null,
+    alerts ? toggle : null);
+}
+
 let glanceTry = 0;
 async function glance() {
   if (!origin || !tab) { fill($('tech'), h('span', { class: 'muted' }, 'Open a website to see what it is built with.')); return; }
   try {
     const r = await send('techGlance', { tabId: tab.id });
     renderTech(r);
-    if (r.items.length) loadVulns(r.items).then((news) => { if (news) renderTech(r); });
+    if (r.items.length) loadVulns(r.items).then((news) => { if (news) renderTech(r); return renderVulns(r.items); }).catch((e) => flash('⚠ ' + e.message));
     if (r.pending && glanceTry++ < 30) setTimeout(glance, 2000);
   } catch (e) { fill($('tech'), h('span', { class: 'muted' }, '⚠ ' + e.message)); }
 }

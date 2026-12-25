@@ -12,6 +12,11 @@ export const DEFAULTS = {
   techDetect: true,           // technology fingerprints from the open-source webappanalyzer rules (downloaded, not bundled)
   techDbUrl: 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
   techLogosAll: false,        // also fetch less common logos when found (tells GitHub which technology it was)
+  vulnCheck: 'all',           // look for known vulnerabilities when a page loads: 'all' sites, 'captured' ones, 'off'
+  vulnBadge: 'low',           // mark the toolbar icon from this severity: low, medium, high, critical, 'never'
+  vulnNotify: 'high',         // show a notification from this severity
+  vulnRepeat: 'once',         // notify 'once' per site until Firefox restarts, or 'always' (every page load)
+  vulnMuted: [],              // origins without alerts
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
   llm: {

@@ -30,6 +30,18 @@
     </section>
 
     <section class="card">
+      <h2>Vulnerability alerts</h2>
+      <p class="muted">Looks for JavaScript libraries with known vulnerabilities as soon as a page has loaded. Runs on this device; nothing about the page is stored or sent. Needs "Identify technologies". Changes apply from the next page load.</p>
+      <div class="row">
+        <label>Check<select id="vulnCheck"><option value="all">Every site I visit</option><option value="captured">Only sites I capture</option><option value="off">Never by itself, only in the popup</option></select></label>
+        <label>Mark the toolbar icon<select id="vulnBadge"><option value="low">Any severity</option><option value="medium">Medium or worse</option><option value="high">High or critical</option><option value="critical">Critical only</option><option value="never">Never</option></select></label>
+        <label>Show a notification<select id="vulnNotify"><option value="low">Any severity</option><option value="medium">Medium or worse</option><option value="high">High or critical</option><option value="critical">Critical only</option><option value="never">Never</option></select></label>
+        <label>Repeat the notification<select id="vulnRepeat"><option value="once">Once per site, until Firefox restarts</option><option value="always">On every page load</option></select></label>
+      </div>
+      <div class="field">Muted sites<div id="mutedBox" class="sitelist"></div></div>
+    </section>
+
+    <section class="card">
       <h2>Privacy</h2>
       <p class="muted">Everything stays in this browser. Fields named like a password, PIN or card number are blanked before a sent form is stored. Exports mask tokens, emails and other personal fields.</p>
       <label class="check"><input type="checkbox" id="exportStorageValues"><span>Include real cookie and storage values in exports<small>These can log someone in as you. Only switch it on for files you keep to yourself.</small></span></label>

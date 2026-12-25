@@ -24,6 +24,7 @@
     "unlimitedStorage",
     "cookies",
     "tabs",
+    "notifications",
     "<all_urls>"
   ],
   "background": {

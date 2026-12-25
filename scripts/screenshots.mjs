@@ -49,7 +49,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 const SHOTS = [
-  ['popup', 'view=popup', 360, 800],
+  ['popup', 'view=popup', 360, 860],
   ['simple', 'view=dashboard&open=topic:sharing', 1440, 960],
   ['overview', 'view=dashboard&tab=overview', 1440, 960],
   ['endpoints', 'view=dashboard&tab=endpoints', 1440, 960],
