@@ -2,6 +2,14 @@
 
 ## 0.2.1 — 2026-12-25
 
+### Faster
+- Technology detection takes about a quarter of the time on large pages, with the same results.
+- With capture off everywhere, Firefox no longer waits for SiteLore on every response.
+- Response samples are saved in one database write per batch, and tabs in the background no longer re-read their storage every 15 seconds.
+
+### Changed
+- Turning capture off for the last captured site drops requests that are still in progress.
+
 ### Fixed
 - Text copied from a page (HTML comments, hidden elements, odd paths) could break the layout of the Markdown report or make it load an image from that site. It is now escaped in every section.
 
