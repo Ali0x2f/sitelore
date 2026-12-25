@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-25
+
+### Fixed
+- Text copied from a page (HTML comments, hidden elements, odd paths) could break the layout of the Markdown report or make it load an image from that site. It is now escaped in every section.
+
+### Project
+- Shorter README, with the details in `docs/features.md` and `docs/ai.md`. New contributing guide, issue forms and pull request template.
+- `npm test` works on Node 22 and later; CI runs on Node 20, 22 and 24. `web-ext` upgraded to version 10.
+
 ## 0.2.0 — 2026-12-23
 
 ### New
