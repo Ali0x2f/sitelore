@@ -66,6 +66,7 @@ await sleep(50);
 await call('saveSettings', { patch: { techDbUrl: location.origin + '/__rules', wsCapture: true } });
 await call('toggleCapture', { origin: ORIGIN, on: true });
 await call('updateTechDb').catch((e) => console.warn('rules', e.message));
+await call('techLogos', {}); // in place before the pictures are taken
 
 // ------------------------------------------------------------------ traffic
 let rid = 0;

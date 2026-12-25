@@ -36,7 +36,7 @@ function readRow(row) {
   return out;
 }
 
-const CHECKS = ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'wsCapture'];
+const CHECKS = ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'techLogosAll', 'wsCapture'];
 const rows = {}; // provider name -> its form row, kept while you switch between providers
 
 async function load() {

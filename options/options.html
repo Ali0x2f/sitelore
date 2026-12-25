@@ -22,7 +22,8 @@
 
     <section class="card">
       <h2>What to record</h2>
-      <label class="check"><input type="checkbox" id="techDetect"><span>Identify technologies<small>Compares the site with the open-source <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> rules (GPL-3.0). The rules are downloaded from GitHub, about 3.5 MB, and refreshed weekly. Nothing about you or the sites is sent.</small></span></label>
+      <label class="check"><input type="checkbox" id="techDetect"><span>Identify technologies<small>Compares the site with the open-source <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> rules (GPL-3.0). The rules are downloaded from GitHub, about 3.5 MB, and refreshed weekly, plus one set of common logos, about 1 MB. Nothing about you or the sites is sent.</small></span></label>
+      <label class="check"><input type="checkbox" id="techLogosAll"><span>Logos of less common technologies<small>Downloads each one from GitHub the first time it is found, so GitHub can see which technology it was, but not on which site. Off: they show a letter instead.</small></span></label>
       <label class="check"><input type="checkbox" id="wsCapture"><span>Live messages (WebSocket)<small>Chat, live prices, notifications. Runs a read-only script inside captured pages. Reload open tabs after switching it on.</small></span></label>
       <label class="check"><input type="checkbox" id="deepWatch"><span>Deep behaviour watch<small>Also catches fingerprinting through canvas, WebGL and audio, clipboard tricks and pop-ups. Some bot protection notices it, so a few sites may ask for a challenge or break.</small></span></label>
       <label class="check"><input type="checkbox" id="storeThirdPartyBodies"><span>Responses from other companies’ servers<small>Uses more space. Off: only their addresses and sizes are kept.</small></span></label>

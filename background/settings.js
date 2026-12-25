@@ -11,6 +11,7 @@ export const DEFAULTS = {
   deepWatch: false,           // runtime API watcher (fingerprinting/clipboard/pop-up hooks); opt-in, can trip anti-bot checks
   techDetect: true,           // technology fingerprints from the open-source webappanalyzer rules (downloaded, not bundled)
   techDbUrl: 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
+  techLogosAll: false,        // also fetch less common logos when found (tells GitHub which technology it was)
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
   llm: {

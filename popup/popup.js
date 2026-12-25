@@ -1,4 +1,5 @@
 import { send, h, timeAgo, fill } from '../ui/api.js';
+import { logo } from '../ui/logo.js';
 import { categoryRank } from '../lib/techdb.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +35,7 @@ function renderTech(r) {
   const chip = (t) => h('span', {
     class: 'chip',
     title: [t.description, t.evidence && `Evidence: ${t.evidence}`, t.confidence < 100 && `Confidence ${t.confidence}%`].filter(Boolean).join('\n'),
-  }, t.name, t.version ? h('i', {}, ' ' + t.version) : null);
+  }, logo(t.name), t.name, t.version ? h('i', {}, ' ' + t.version) : null);
   const row = ([cat, list]) => h('div', { class: 'tech-row' },
     h('span', { class: 'tech-cat', title: cat }, cat),
     h('span', { class: 'tech-list' }, ...list.slice(0, 4).map(chip), list.length > 4 ? h('span', { class: 'dim' }, `+${list.length - 4}`) : null));

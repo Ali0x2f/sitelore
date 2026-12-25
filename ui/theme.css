@@ -93,3 +93,9 @@ input[type=checkbox] { accent-color: var(--gold); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 6px; }
 * { scrollbar-color: var(--border2) transparent; scrollbar-width: thin; }
+
+/* technology logo: a light tile, because many logos are black. Holds the first letter until (or instead of) the image. */
+.logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 3px; vertical-align: middle; background: var(--panel2); border: 1px solid var(--border2); color: var(--muted); font: 600 9px/1 var(--sans); overflow: hidden; }
+.logo.img { background: #f3efe6; border-color: #f3efe6; }
+.logo img { width: 14px; height: 14px; object-fit: contain; }
+.chip .logo { margin-right: 5px; }

@@ -27,10 +27,19 @@ for (const f of ['categories.json', ...SOURCE.files]) {
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
-const server = http.createServer((req, res) => {
+// logos are cached like the rules, when the page asks for them
+async function cacheLogo(file, name) {
+  const r = await fetch(`${SOURCE.base}/images/icons/${encodeURIComponent(name)}`).catch(() => null);
+  if (!r?.ok) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+}
+const server = http.createServer(async (req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = p.startsWith('/__rules/') ? path.join(RULES, p.slice(9)) : path.join(ROOT, p);
   const base = p.startsWith('/__rules/') ? RULES : ROOT;
+  const logo = /^\/__rules\/images\/icons\/([^/\\]+)$/.exec(p)?.[1];
+  if (logo && file.startsWith(base) && !fs.existsSync(file)) await cacheLogo(file, logo);
   if (!file.startsWith(base) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'access-control-allow-origin': '*' });
   fs.createReadStream(file).pipe(res);

@@ -1,4 +1,5 @@
 import { send, h, timeAgo, loreBanner, fill } from '../ui/api.js';
+import { logo } from '../ui/logo.js';
 import { groupKey } from '../lib/compact.js';
 import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate, shellQuote, originOf } from '../lib/util.js';
@@ -652,7 +653,7 @@ function techCard(s) {
     Object.keys(groups).length ? h('div', { class: 'techgrid' }, ...Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0])).map(([kind, list]) =>
       h('div', { class: 'techgroup' }, h('div', { class: 'techcat' }, kind),
         ...list.sort((a, b) => a[0].localeCompare(b[0])).map(([name, t]) => h('div', { class: 'tech click', onclick: () => openTech(name, t), title: t.description || t.evidence || '' },
-          h('span', {}, name), t.version ? h('span', { class: 'ver' }, t.version) : null,
+          logo(name), h('span', { class: 'name' }, name), t.version ? h('span', { class: 'ver' }, t.version) : null,
           t.confidence && t.confidence < 100 ? h('span', { class: 'dim' }, ` ${t.confidence}%`) : null)))))
       : h('div', { class: 'muted' }, 'Nothing detected yet. Reload a page with capture on.'),
     h('div', { class: 'techsrc muted' },
@@ -663,7 +664,7 @@ function techCard(s) {
 
 function openTech(name, t) {
   fill($('drawerBody'), 
-    h('h2', {}, `${name}${t.version ? ' ' + t.version : ''}`),
+    h('h2', {}, logo(name), ` ${name}${t.version ? ' ' + t.version : ''}`),
     h('div', { class: 'chips' }, ...(t.cats || [t.kind]).map((c) => h('span', { class: 'pill' }, c)), t.oss ? h('span', { class: 'pill ok' }, 'open source') : null,
       h('span', { class: 'pill' }, t.source === 'webappanalyzer' ? 'webappanalyzer rule' : 'built-in rule')),
     t.description ? h('p', {}, t.description) : null,
