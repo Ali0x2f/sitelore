@@ -252,8 +252,7 @@ async function write() {
   const ss = [...dirtySites].map((o) => sites.get(o)).filter(Boolean); dirtySites.clear();
   const touched = new Set([...reqs.map((r) => r.origin), ...eps.map((e) => e.origin), ...ss.map((s) => s.origin)]);
   try {
-    await Promise.all([kb.putMany('requests', reqs), kb.putMany('endpoints', eps), kb.putMany('sites', ss)]);
-    for (const s of samples) await kb.addSample(s);
+    await Promise.all([kb.putMany('requests', reqs), kb.putMany('endpoints', eps), kb.putMany('sites', ss), kb.addSamples(samples)]);
     insertsSincePrune += reqs.length;
     if (insertsSincePrune > 500) {
       insertsSincePrune = 0;

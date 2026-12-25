@@ -235,8 +235,10 @@
   setTimeout(scanDom, 2500);
   setTimeout(scanDom, 10000);
 
-  // storage changes while the user is on the page (logins, carts, flags): re-snapshot, cheaply
-  setInterval(() => sendStorage('interval'), 15000);
+  // storage changes while the user is on the page (logins, carts, flags): re-snapshot. Not in background
+  // tabs: reading and comparing everything costs time, and leaving or returning to the page catches up.
+  setInterval(() => { if (!document.hidden) sendStorage('interval'); }, 15000);
+  document.addEventListener('visibilitychange', () => sendStorage('visibility'));
   window.addEventListener('pagehide', () => sendStorage('pagehide'));
 
   browser.runtime.onMessage.addListener((m) => {
