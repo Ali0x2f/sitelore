@@ -177,3 +177,14 @@ test('a site that never goes quiet still gets history snapshots', () => {
   assert.equal(history.nextWait({ now: t0, armedAt: t0, lastRun: 0 }), 45000);
   assert.ok(history.nextWait({ now: t0 + 595000, armedAt: t0, lastRun: 0 }) <= 5000);
 });
+
+test('only the newest samples of an endpoint are kept, within one batch and across batches', async () => {
+  const sample = (endpointId, n) => ({ endpointId, origin: 'https://samples.example', ts: n, body: String(n) });
+  const kept = async (id) => (await kb.byIndex('samples', 'endpointId', id)).map((s) => s.ts);
+  await kb.addSamples([1, 2, 3, 4, 5].map((n) => sample('smpA', n)).concat(sample('smpB', 1)));
+  assert.deepEqual([await kept('smpA'), await kept('smpB')], [[3, 4, 5], [1]]);
+  await kb.addSamples([sample('smpA', 6), sample('smpB', 2)]);
+  assert.deepEqual([await kept('smpA'), await kept('smpB')], [[4, 5, 6], [1, 2]]);
+  await kb.addSamples([]);
+  assert.deepEqual(await kept('smpA'), [4, 5, 6]);
+});

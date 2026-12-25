@@ -134,17 +134,23 @@ export async function pruneRequests(origin, cap = REQUEST_CAP_PER_SITE, store = 
   return n - cap;
 }
 
-/** Keep only the newest N samples of an endpoint. */
-export async function addSample(sample, cap = SAMPLES_PER_ENDPOINT) {
-  const existing = await byIndex('samples', 'endpointId', sample.endpointId);
+/** Add samples (oldest first), keeping only the newest N per endpoint. Samples that would be dropped at
+ *  once are never written, and stored ones are found by key, without reading their bodies. */
+export async function addSamples(samples, cap = SAMPLES_PER_ENDPOINT) {
+  if (!samples.length) return;
+  const byEndpoint = new Map();
+  for (const s of samples) byEndpoint.set(s.endpointId, [...(byEndpoint.get(s.endpointId) || []), s].slice(-cap));
   const db = await openDB();
   const tx = db.transaction('samples', 'readwrite');
   const os = tx.objectStore('samples');
-  os.put(sample);
-  existing.sort((a, b) => a.ts - b.ts);
-  const excess = existing.length + 1 - cap;
-  for (let i = 0; i < excess; i++) os.delete(existing[i].id);
-  return done(tx);
+  for (const [endpointId, fresh] of byEndpoint) {
+    const req = os.index('endpointId').getAllKeys(endpointId); // in key order, so oldest first
+    req.onsuccess = () => {
+      for (const key of req.result.slice(0, Math.max(0, req.result.length + fresh.length - cap))) os.delete(key);
+      for (const s of fresh) os.add(s);
+    };
+  }
+  await done(tx);
 }
 
 /** Delete every record belonging to a site. */
