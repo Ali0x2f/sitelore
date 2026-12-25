@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { SOURCE } from '../lib/techdb.js';
+import { VULN_SOURCE } from '../lib/vulns.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CHROME = process.env.CHROME;
@@ -17,11 +18,11 @@ fs.mkdirSync(OUT, { recursive: true });
 // technology rules: downloaded once into a cache so every run is fast and identical
 const RULES = path.join(os.tmpdir(), 'sitelore-rules');
 fs.mkdirSync(RULES, { recursive: true });
-for (const f of ['categories.json', ...SOURCE.files]) {
+for (const f of ['categories.json', ...SOURCE.files, 'vulns.json']) {
   const dest = path.join(RULES, f);
   if (fs.existsSync(dest)) continue;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  const r = await fetch(`${SOURCE.base}/${f}`);
+  const r = await fetch(f === 'vulns.json' ? VULN_SOURCE.url : `${SOURCE.base}/${f}`);
   if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`);
   fs.writeFileSync(dest, Buffer.from(await r.arrayBuffer()));
 }

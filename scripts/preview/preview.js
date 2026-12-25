@@ -55,6 +55,7 @@ const realFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = async (url, opts = {}) => {
   if (String(url).startsWith(ORIGIN + '/graphql')) return new Response(JSON.stringify(INTRO), { status: 200, headers: { 'content-type': 'application/json' } });
   if (String(url).startsWith(ORIGIN)) return new Response('', { status: 404 });
+  if (String(url).includes('/RetireJS/')) return realFetch('/__rules/vulns.json');
   return realFetch(url, opts);
 };
 

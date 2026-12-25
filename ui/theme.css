@@ -99,3 +99,5 @@ input[type=checkbox] { accent-color: var(--gold); }
 .logo.img { background: #f3efe6; border-color: #f3efe6; }
 .logo img { width: 14px; height: 14px; object-fit: contain; }
 .chip .logo { margin-right: 5px; }
+.vuln { display: inline-block; margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; line-height: 1.5; white-space: nowrap; }
+.sev-critical { color: var(--bad); }
