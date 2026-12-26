@@ -245,6 +245,7 @@ npm run build   # package as .zip/.xpi
 - [x] WebSocket message capture with message types and shapes
 - [x] GraphQL schema viewer: operations from traffic, introspection, used/unused fields, SDL, query builder
 - [x] Simple view (plain-language summary) and Expert view
+- [x] Alerts for JavaScript libraries with known vulnerabilities
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org
 
