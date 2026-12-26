@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.1 — 2026-12-25
+## 0.3.0 — 2026-12-26
+
+### New
+- **Vulnerability alerts.** When a page runs a JavaScript library version with known vulnerabilities, the toolbar icon is marked and Firefox can show a notification. Settings has which sites are checked, the severity for the icon and for notifications, and how often to repeat; sites can be muted from the popup. Every site is checked by default, on your device, and nothing about the page is stored or sent.
+- **Vulnerable versions are tagged** in the popup and the Technologies card. Click a technology in Expert view for the advisories and the version that fixes them. Covers 50 JavaScript libraries from the open-source Retire.js list, not servers or CMSs.
+- **Technology logos** in the popup, the Technologies card and the technology details.
+- New `notifications` permission, used only for these alerts.
 
 ### Faster
 - Technology detection takes about a quarter of the time on large pages, with the same results.
@@ -11,6 +17,8 @@
 - Turning capture off for the last captured site drops requests that are still in progress.
 
 ### Fixed
+- The address of a plugin (`/1.19.5/jquery.validate.js`) could be read as the version of jQuery itself. The version a library reports now comes first.
+- Lodash was not detected from the page's own `_` object.
 - Text copied from a page (HTML comments, hidden elements, odd paths) could break the layout of the Markdown report or make it load an image from that site. It is now escaped in every section.
 
 ### Project

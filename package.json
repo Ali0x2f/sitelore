@@ -1,6 +1,6 @@
 {
   "name": "sitelore",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "AI-powered Firefox extension that maps every request, API endpoint and JSON on a website into a local knowledge base.",
   "type": "module",
