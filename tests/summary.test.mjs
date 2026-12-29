@@ -34,7 +34,7 @@ test('findings are grouped by type, worst first, background facts apart', () => 
   const g = groupFindings(f);
   assert.deepEqual(g.map((x) => [x.type, x.severity, x.count]), [['sketchy:pii-leak', 'high', 1], ['js-endpoint', 'medium', 2], ['trackers', 'info', 1]]);
   assert.equal(g[1].title, '2 addresses in the site’s code that no page used');
-  assert.equal(g[0].tab, 'sketchy');
+  assert.equal(g[0].items.length, g[0].count);
   const s = summarize({ site: site(), endpoints: [ep()], findings: f });
   assert.equal(s.notable.length, 2);
   assert.equal(s.info.length, 1);

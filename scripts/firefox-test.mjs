@@ -227,11 +227,11 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
 
   // dashboard tabs render; screenshots
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const tab of ['overview', 'endpoints', 'requests', 'graphql', 'sockets', 'pages', 'findings', 'sketchy', 'storage', 'history', 'ask']) {
+  for (const tab of ['summary', 'endpoints', 'requests', 'graphql', 'sockets', 'pages', 'storage', 'history', 'ask']) {
     mark = logs.length;
     await extNav(`${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`);
     await sleep(1200);
-    await evaluate(extTab, `(document.querySelector('#tabs button[data-tab="${tab}"]')?.click(), true)`);
+    await evaluate(extTab, `(document.querySelector('#tabs a[data-tab="${tab}"]').click(), true)`);
     await sleep(1200);
     const errs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
     const len = await evaluate(extTab, `document.querySelector('main').innerText.length`);
@@ -240,36 +240,33 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
     fs.writeFileSync(path.join(SHOTS, `${tab}.png`), Buffer.from(shot.data, 'base64'));
   }
 
-  // ---------------------------------------------------------- simple view, routing, state
+  // ---------------------------------------------------------- summary, routing, state
   const dash = (js) => evaluate(extTab, js);
   const route = `${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`;
   const shoot = async (name) => { const s = await bidi('browsingContext.captureScreenshot', { context: extTab }); fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(s.data, 'base64')); };
   const blank = () => extNav(`${EXT}/popup/popup.css`); // leave the page, so a new hash loads it again
   mark = logs.length;
   const check = await call('fullCheck', { origin: LOCAL });
-  ok('full check runs every local check', /Full check done/.test(check?.message) && !check.failed?.length, check?.message || JSON.stringify(check));
+  ok('full check runs every local check', /^Check done/.test(check?.message) && !check.failed?.length, check?.message || JSON.stringify(check));
   await blank(); await extNav(route); await sleep(1500);
-  const simple = await dash(`({ simple: document.body.classList.contains('mode-simple'), title: document.querySelector('.verdict h2')?.innerText || '', topics: document.querySelectorAll('.topic').length, tabs: getComputedStyle(document.querySelector('#tabs')).display, stray: /\\bnull\\b|\\bundefined\\b/.test(document.querySelector('main').innerText) })`);
-  ok('Simple view opens first with a verdict', simple.simple && !!simple.title && simple.topics >= 4 && simple.tabs === 'none' && !simple.stray, JSON.stringify(simple));
-  await shoot('simple');
+  const sum = await dash(`({ title: document.querySelector('#view h1')?.innerText || '', heads: [...document.querySelectorAll('#view h2')].map((x) => x.innerText), current: document.querySelector('#tabs [aria-current=page]').innerText, askHidden: document.querySelector('#tabs [data-tab=ask]').hidden, stray: /\\bnull\\b|\\bundefined\\b|\\[object/.test(document.querySelector('main').innerText), wide: document.documentElement.scrollWidth > innerWidth })`);
+  ok('the Summary opens first with a verdict', !!sum.title && sum.heads.length >= 6 && sum.current === 'Summary' && sum.askHidden && !sum.stray && !sum.wide, JSON.stringify(sum));
+  await shoot('summary');
 
-  await dash(`(document.querySelector('.topic summary').click(), true)`);
+  await dash(`(document.querySelector('#view .rows summary').click(), true)`);
   await sleep(200);
+  const evidence = await dash(`document.querySelectorAll('#view .rows details[open] li').length`);
+  ok('a finding opens to its evidence', evidence > 0, `${evidence} items`);
   await call('toggleCapture', { origin: LOCAL, on: true });
-  await dash(`(browser.runtime.sendMessage({ type: 'aiStatus' }), document.querySelector('#captureToggle').click(), true)`);
+  await dash(`(document.querySelector('#captureToggle').click(), true)`);
   await sleep(1800);
-  const cap = await dash(`({ open: document.querySelector('.topic').open, text: document.querySelector('#captureText').innerText })`);
+  const cap = await dash(`({ open: document.querySelector('#view .rows details').open, checked: document.querySelector('#captureToggle').checked })`);
   const capOff = await call('getStatus', { origin: LOCAL });
-  ok('capture switch works and a redraw keeps topics open', cap.open && cap.text === 'Capture off' && capOff.enabled === false, JSON.stringify({ ...cap, enabled: capOff.enabled }));
+  ok('the record switch works and a redraw keeps findings open', cap.open && !cap.checked && capOff.enabled === false, JSON.stringify({ ...cap, enabled: capOff.enabled }));
   await dash(`(document.querySelector('#captureToggle').click(), true)`);
   await sleep(800);
-
-  await dash(`(document.querySelector('#modeSeg [data-mode="expert"]').click(), true)`);
-  await sleep(1000);
-  const expert = await dash(`({ hash: location.hash, simple: document.body.classList.contains('mode-simple') })`);
-  await blank(); await extNav(route); await sleep(1500);
-  const again = await dash(`document.body.classList.contains('mode-simple')`);
-  ok('Expert choice is remembered', !expert.simple && expert.hash.endsWith('/overview') && again === false, JSON.stringify({ ...expert, simpleAfterReload: again }));
+  await blank(); await extNav(`${route}/sketchy`); await sleep(1200);
+  ok('links to the old tabs open the Summary', await dash(`document.querySelector('#tabs [aria-current=page]').innerText`) === 'Summary');
 
   await dash(`(document.querySelector('#tabs [data-tab="endpoints"]').click(), true)`);
   await sleep(900);
@@ -292,13 +289,12 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   const setHeader = await dash(`(() => { const el = [...document.querySelectorAll('#view textarea, #view input')].find((x) => /authorization|header/i.test(x.placeholder + (x.getAttribute('aria-label') || ''))); if (!el) return false; el.value = 'Authorization: Bearer secret-of-site-one'; el.dispatchEvent(new Event('input')); return true; })()`);
   await dash(`(location.hash = '#${encodeURIComponent(OTHER)}/graphql', true)`);
   await sleep(1500);
-  const leak = await dash(`({ title: document.querySelector('#siteTitle').innerText, leaked: [...document.querySelectorAll('#view textarea, #view input')].some((x) => x.value.includes('secret-of-site-one')) })`);
+  const leak = await dash(`({ title: document.querySelector('#site').selectedOptions[0].text, leaked: [...document.querySelectorAll('#view textarea, #view input')].some((x) => x.value.includes('secret-of-site-one')) })`);
   ok('typed GraphQL headers do not follow to another site', setHeader && leak.title === 'other.example' && !leak.leaked, JSON.stringify({ setHeader, ...leak }));
   await dash(`(window.confirm = () => true, document.querySelector('#wipeBtn').click(), true)`);
   await sleep(1500);
-  const gone = await dash(`({ title: document.querySelector('#siteTitle').innerText, listed: [...document.querySelectorAll('#sites a')].some((a) => a.innerText.includes('other.example')), checkOff: document.querySelector('#checkBtn').disabled, note: document.querySelector('#progress span').innerText })`);
+  const gone = await dash(`({ title: document.querySelector('#site').selectedOptions[0].text, listed: [...document.querySelectorAll('#site option')].some((o) => o.text.includes('other.example')), checkOff: document.querySelector('#checkBtn').disabled, note: document.querySelector('#progress span').innerText })`);
   ok('deleting a site clears it from the page', gone.title === 'Pick a site' && !gone.listed && gone.checkOff, JSON.stringify(gone));
-  await call('setUiMode', { mode: 'simple' });
 
   await blank(); await extNav(`${EXT}/options/options.html`); await sleep(900);
   const optsPage = await dash(`(() => { const s = document.querySelector('#save'); const before = s.disabled; const c = document.querySelector('#deepWatch'); c.click(); const after = s.disabled; c.click(); return { before, after, sites: document.querySelectorAll('#sitesBox .pill').length, provider: document.querySelector('#bulkProvider').value }; })()`);

@@ -51,7 +51,7 @@ async function runFullCheck(origin) {
   pipeline.markSiteDirty(origin);
   await pipeline.flush();
   const findings = await kb.countByIndex('findings', 'origin', origin);
-  const message = `Full check done: ${findings} finding${findings === 1 ? '' : 's'}${failed.length ? `. Could not check: ${failed.join(', ')}` : ''}`;
+  const message = `Check done: ${findings} finding${findings === 1 ? '' : 's'}${failed.length ? `. Could not check: ${failed.join(', ')}` : ''}`;
   browser.runtime.sendMessage({ type: 'progress', origin, done: 1, total: 1, label: message }).catch(() => {});
   return { findings, failed, message };
 }
@@ -65,7 +65,7 @@ export const handlers = {
     const hist = origin ? await history.latestChange(origin) : null;
     return { origin, enabled, captureAll: (await getSettings()).captureAll, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount, history: hist, saveError: pipeline.lastSaveError() };
   },
-  /** The Simple view's verdict and top findings, for the popup. */
+  /** The Summary's verdict and top findings, for the popup. */
   async getVerdict({ origin }) {
     if (!(await pipeline.hasSite(origin))) return null;
     const [site, endpoints, findings] = [await pipeline.getSite(origin), await pipeline.allEndpoints(origin), await kb.byIndex('findings', 'origin', origin)];
@@ -117,7 +117,6 @@ export const handlers = {
   },
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),
-  setUiMode: ({ mode }) => saveSettings({ uiMode: mode === 'expert' ? 'expert' : 'simple' }),
   pageInfo: (ctx) => handlePageInfo(ctx),
   scanJS: needsSite(discover.scanJS),
   fullCheck: needsSite(fullCheck),

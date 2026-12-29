@@ -1,31 +1,27 @@
 import { send, h, timeAgo, fill } from '../ui/api.js';
 import { logo } from '../ui/logo.js';
-import { loadVulns, vulnTag, vulnDetails } from '../ui/vuln.js';
+import { loadVulns, vulnDetails } from '../ui/vuln.js';
 import { groupKey } from '../lib/compact.js';
 import { sketch, keyPaths } from '../lib/schema.js';
 import { formatBytes, truncate, shellQuote, originOf } from '../lib/util.js';
 import { markdownReport } from '../lib/report.js';
 import { toOpenAPI, toPostman } from '../lib/openapi.js';
-import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 import { maskValue } from '../lib/storage.js';
 import { redactString } from '../lib/redact.js';
 import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.js';
-import { techCategory } from '../lib/techdb.js';
 import { summarize, summaryMarkdown } from '../lib/summary.js';
-import { findingInfo, SEVERITY_LABEL, SEVERITY_RANK } from '../lib/findings.js';
-import { simpleView } from './simple.js';
+import { summaryView } from './summary.js';
 
 const $ = (id) => document.getElementById(id);
-const COLORS = { api: '#a78bfa', graphql: '#f472b6', auth: '#fbbf24', feed: '#34d399', websocket: '#22d3ee', document: '#60a5fa', script: '#facc15', style: '#94a3b8', image: '#64748b', font: '#475569', media: '#334155', tracker: '#f87171', beacon: '#fb923c', inline: '#c084fc', 'structured-data': '#2dd4bf', other: '#9ca3af' };
 // Everything typed or selected for one site. Reset when another site is opened, so filters,
 // queries and above all typed request headers never carry over.
 const freshSite = () => ({
-  site: null, endpoints: [], hist: null, captureOn: false, captureAll: false, showAll: false,
-  filter: '', reqFilter: '', catFilter: '', stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', fndFilter: '', fndSev: 'all',
+  site: null, endpoints: [], hist: null, captureOn: false, captureAll: false,
+  filter: '', reqFilter: '', catFilter: '', stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', open: new Set(),
   wsSel: null, wsDir: 'all', wsType: '', wsFilter: '',
   gql: { sel: null, filter: '', unused: false, url: '', headers: '', builder: null, result: null },
 });
-const state = { origin: null, mode: 'simple', prefMode: 'simple', tab: 'overview', sites: [], epView: 'tree', aiOn: false, ...freshSite() };
+const state = { origin: null, tab: 'summary', sites: [], epView: 'tree', aiOn: false, ...freshSite() };
 
 /** Site data, fetched once and reused until the next refresh, so filtering doesn't hit the database. */
 const cache = new Map();
@@ -37,20 +33,19 @@ function load(type, payload = {}) {
 }
 function reload() { cache.clear(); return renderView(); }
 
-// ---------------------------------------------------------------- where we are: #<origin>[/<tab>]
-const TABS = [...document.querySelectorAll('#tabs button')].map((b) => b.dataset.tab);
-const currentView = () => (state.mode === 'simple' ? 'simple' : state.tab);
+// ---------------------------------------------------------------- where we are: #<origin>[/<section>]
+const TABS = [...document.querySelectorAll('#tabs a')].map((a) => a.dataset.tab);
 
 function parseRoute() {
   const [o, tab] = location.hash.slice(1).split('/');
   let origin = null;
   try { origin = originOf(decodeURIComponent(o)); } catch { /* malformed link */ }
-  return { origin, tab: TABS.includes(tab) ? tab : null };
+  return { origin, tab: TABS.includes(tab) ? tab : 'summary' }; // links from before 0.5.0 (overview, findings, sketchy) end up here too
 }
-const routeOf = (origin, tab) => (origin ? `#${encodeURIComponent(origin)}${tab ? `/${tab}` : ''}` : '');
+const routeOf = (origin, tab) => (origin ? `#${encodeURIComponent(origin)}${tab && tab !== 'summary' ? `/${tab}` : ''}` : '');
 
-/** Go to a site and view. Naming a tab opens the Expert view; Back returns to where you were. */
-function routeTo(origin, tab = null) {
+/** Go to a site and section. Back returns to where you were. */
+function routeTo(origin, tab) {
   const hash = routeOf(origin, tab);
   if (location.hash === hash) return applyRoute();
   if (hash) location.hash = hash; // applied by the hashchange listener
@@ -59,18 +54,11 @@ function routeTo(origin, tab = null) {
 }
 async function applyRoute() {
   const { origin, tab } = parseRoute();
-  state.mode = tab ? 'expert' : state.prefMode;
-  if (tab) state.tab = tab;
+  state.tab = tab;
   if (origin !== state.origin) await selectSite(origin);
-  else { renderSites(); await renderView(); }
+  else await renderView();
 }
 const go = (tab) => routeTo(state.origin, tab);
-
-function setMode(mode) {
-  state.prefMode = mode;
-  send('setUiMode', { mode }).catch(() => {});
-  routeTo(state.origin, mode === 'expert' && state.origin ? state.tab : null);
-}
 
 // ---------------------------------------------------------------- sites
 async function loadSites() {
@@ -78,14 +66,20 @@ async function loadSites() {
   renderSites();
 }
 
+const nameOf = (origin) => origin.replace(/^https?:\/\//, '');
+
+let listed = '';
 function renderSites() {
-  const q = $('siteFilter').value.trim().toLowerCase();
-  const list = state.sites.filter((s) => s.origin.toLowerCase().includes(q));
-  fill($('sites'), ...list.map((s) =>
-    h('a', { href: routeOf(s.origin, state.mode === 'expert' ? state.tab : null), class: s.origin === state.origin ? 'on' : '', 'aria-current': s.origin === state.origin ? 'page' : null },
-      s.origin.replace(/^https?:\/\//, ''),
-      h('small', {}, `${(s.requestCount || 0).toLocaleString()} requests · ${timeAgo(s.lastSeen)}${s.analyzed ? ' · AI' : ''}`))));
-  if (!list.length) $('sites').append(h('div', { class: 'muted' }, state.sites.length ? 'No site matches.' : 'No sites yet. Open a website, click the SiteLore button in the toolbar and choose Record and reload.'));
+  const origins = state.sites.map((s) => s.origin);
+  if (state.origin && !origins.includes(state.origin)) origins.unshift(state.origin);
+  const now = origins.join(' ');
+  if (now !== listed) { // a list that is open would close when it is redrawn
+    listed = now;
+    fill($('site'), ...(origins.length ? [] : [h('option', { value: '' }, 'No sites yet')]), state.origin || !origins.length ? null : h('option', { value: '' }, 'Pick a site'),
+      ...origins.map((o) => h('option', { value: o }, nameOf(o))));
+  }
+  $('site').value = state.origin || '';
+  $('site').disabled = !origins.length;
 }
 
 async function selectSite(origin) {
@@ -106,99 +100,52 @@ async function refresh({ render = true } = {}) {
   const seq = ++refreshSeq;
   cache.clear();
   try {
-    const [status, endpoints, findings] = await Promise.all([load('getStatus'), load('getEndpoints'), load('getFindings')]);
+    const [status, endpoints] = await Promise.all([load('getStatus'), load('getEndpoints')]);
     if (seq !== refreshSeq || origin !== state.origin) return; // a newer refresh or another site took over
     Object.assign(state, { site: status.site || null, endpoints: endpoints || [], hist: status.history, captureOn: status.enabled, captureAll: status.captureAll });
-    renderHeader(findings || []);
+    renderHeader();
   } catch (e) { showProgress(1, 1, '⚠ ' + e.message); }
   if (render) await renderView();
 }
 
-function renderHeader(findings = []) {
+function renderHeader() {
   const { site, origin } = state;
-  document.title = origin ? `${origin.replace(/^https?:\/\//, '')} · SiteLore` : 'SiteLore';
-  $('siteTitle').textContent = origin ? origin.replace(/^https?:\/\//, '') : 'Pick a site';
-  $('siteTitle').title = origin || '';
-  $('siteMeta').textContent = !origin ? '' : site ? `${(site.requestCount || 0).toLocaleString()} requests · ${state.endpoints.length} endpoints · last seen ${timeAgo(site.lastSeen)}` : 'Nothing captured yet';
+  document.title = origin ? `${nameOf(origin)} · SiteLore` : 'SiteLore';
+  $('siteMeta').textContent = !origin ? '' : site ? `${(site.requestCount || 0).toLocaleString()} requests, last seen ${timeAgo(site.lastSeen)}` : 'Nothing recorded yet';
   $('captureToggle').checked = state.captureOn;
   $('captureToggle').disabled = !origin || state.captureAll;
-  $('captureText').textContent = state.captureOn ? 'Capturing' : 'Capture off';
-  $('captureText').className = state.captureOn ? 'ok' : 'muted';
-  document.querySelector('.capture').title = state.captureAll ? 'Capture on every site is switched on in Settings' : 'Record this site’s traffic while you browse it';
-  for (const id of ['checkBtn', 'scanBtn', 'huntBtn', 'sketchBtn', 'wipeBtn']) $(id).disabled = !site;
+  $('recordLabel').title = state.captureAll ? 'Recording every site is switched on in Settings' : 'Keep what this site does while you browse it, on this device only';
+  $('checkBtn').textContent = site?.lastCheck ? 'Check again' : 'Check';
+  for (const id of ['checkBtn', 'scanBtn', 'huntBtn', 'sketchBtn', 'wipeBtn', 'analyzeBtn']) $(id).disabled = !site;
   $('probeBtn').disabled = !site || !state.probing;
   $('probeNote').textContent = state.probing ? 'Sends GET requests to the site, after you confirm' : 'Off. Switch it on in Settings, for sites you may test';
-  $('analyzeBtn').disabled = !site;
   $('analyzeNote').textContent = state.aiOn ? 'Plain-English notes on new or changed endpoints' : 'Off. Optional: choose a provider in Settings';
   document.querySelectorAll('#exportMenu [data-export]').forEach((b) => { b.disabled = !site; });
-  const counts = { endpoints: state.endpoints.length, sockets: state.endpoints.filter((e) => e.category === 'websocket').length, findings: findings.filter((f) => f.source !== 'sketchy' && f.severity !== 'info').length, sketchy: findings.filter((f) => f.source === 'sketchy').length };
-  for (const b of document.querySelectorAll('#tabs button')) {
-    b.querySelector('.count')?.remove();
-    if (counts[b.dataset.tab]) b.append(h('span', { class: 'count' }, counts[b.dataset.tab]));
+  for (const a of document.querySelectorAll('#tabs a')) {
+    a.href = routeOf(origin, a.dataset.tab) || '#';
+    if (a.dataset.tab === 'ask') a.hidden = !state.aiOn;
   }
 }
 
 function emptyState() {
-  if (state.sites.length && !state.origin) return h('div', { class: 'empty' }, h('h2', {}, 'Pick a site'), h('p', {}, 'Choose one of your captured sites on the left.'));
-  return h('div', { class: 'empty' }, h('h2', {}, 'Record your first site'),
-    h('ol', { class: 'steps' }, h('li', {}, 'Open the website you are curious about.'), h('li', {}, 'Click the SiteLore button in the toolbar, then ', h('b', {}, 'Record and reload'), '.'), h('li', {}, 'Use the site for a moment. The summary appears here.')),
-    h('p', { class: 'offline-note' }, h('b', {}, 'No AI needed. '), 'Capture, classification, the endpoint map, stats, the hidden finder, the behaviour check and exports all run locally in your browser. AI is an optional layer that adds explanations.'));
+  if (state.sites.length && !state.origin) return h('div', { class: 'empty' }, h('h1', {}, 'Pick a site'), h('p', {}, 'Choose one of your recorded sites at the top.'));
+  return h('div', { class: 'empty' }, h('h1', {}, 'Record your first site'),
+    h('ol', {}, h('li', {}, 'Open the website you are curious about.'), h('li', {}, 'Click the SiteLore button in the toolbar, then ', h('b', {}, 'Record and reload'), '.'), h('li', {}, 'Use the site for a moment. The summary appears here.')),
+    h('p', { class: 'muted' }, 'Everything stays on this device, and nothing here needs AI.'));
 }
 
 // ---------------------------------------------------------------- views
 const views = {
-  async simple() {
-    const [findings, storage, revs] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory')]);
-    const s = summarize({ site: state.site, endpoints: state.endpoints, findings, storage, history: revs });
-    return simpleView(s, {
-      captureOn: state.captureOn, showAll: state.showAll, onShowAll: () => { state.showAll = !state.showAll; renderView(); },
-      openTab: go, openEndpoint: (id) => { const e = state.endpoints.find((x) => x.id === id); if (e) openEndpoint(e); },
-      action: (name, btn) => ({ check: () => runAction(btn, 'fullCheck'), summary: () => exportAs('summary'), open: () => openSite(), captureOpen: () => setCapture(true).then((ok) => ok && openSite()) })[name](),
-    });
-  },
-
-  overview() {
+  async summary() {
     const s = state.site;
-    if (!s) return emptyState();
-    const cats = Object.entries(s.categories || {}).sort((a, b) => b[1] - a[1]);
-    const total = cats.reduce((n, [, c]) => n + c, 0) || 1;
-    const hosts = Object.entries(s.hosts || {}).sort((a, b) => b[1].count - a[1].count);
-    const third = hosts.filter(([, v]) => v.thirdParty);
-    const interesting = state.endpoints.filter((e) => ['api', 'graphql', 'auth', 'feed', 'websocket'].includes(e.category));
-    const sum = s.summary;
-    const stats = h('div', { class: 'stats wide' },
-      card('Requests', h('div', { class: 'big' }, (s.requestCount || 0).toLocaleString()), h('div', { class: 'muted' }, `since ${new Date(s.firstSeen || Date.now()).toLocaleDateString()}`)),
-      card('Endpoints', h('div', { class: 'big' }, state.endpoints.length), h('div', { class: 'muted' }, `${interesting.length} API-like`)),
-      card('Hosts', h('div', { class: 'big' }, hosts.length), h('div', { class: 'muted' }, `${third.length} third-party`)),
-      h('div', { class: 'card click', onclick: () => go('sketchy') }, h('h3', {}, 'Risk score'),
-        s.sketchyScore ? [h('div', { class: `big lvl-${s.sketchyScore.level}` }, `${s.sketchyScore.score}/100`), h('div', { class: 'muted' }, `${LEVEL_LABEL[s.sketchyScore.level]} · ${s.sketchyScore.count} signals`)]
-          : h('div', { class: 'muted' }, 'Not checked yet')),
-      h('div', { class: 'card click', onclick: () => go('history') }, h('h3', {}, 'Last change'),
-        state.hist?.last ? [h('div', { class: `big sev-${state.hist.last.severity}` }, timeAgo(state.hist.last.ts)), h('div', { class: 'muted' }, truncate(state.hist.last.title || '', 60))]
-          : h('div', { class: 'muted' }, state.hist?.revisions ? `Baseline ${timeAgo(state.hist.since)} · no changes since` : 'No snapshot yet')),
-      state.aiOn || s.usage?.calls ? card('AI tokens used', h('div', { class: 'big' }, ((s.usage?.tokensIn || 0) + (s.usage?.tokensOut || 0)).toLocaleString()), h('div', { class: 'muted' }, `${s.usage?.calls || 0} calls`)) : null);
-    return h('div', { class: 'grid' }, stats,
-      sum ? h('div', { class: 'card wide' }, h('h3', {}, 'AI site summary'), h('div', { class: 'ai' }, sum.overview || ''),
-        sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
-        sum.features?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Feature'), h('th', {}, 'Endpoints')),
-          ...sum.features.map((f) => h('tr', {}, h('td', {}, f.name), h('td', { class: 'url' }, (f.endpoints || []).join('\n'))))) : null)
-        : h('div', { class: 'card wide local-banner' }, 
-            h('span', {}, h('b', {}, 'Built on this device, without AI. '), 'Everything on this page comes from your own traffic and local analysis. ',
-              state.aiOn ? 'Click AI explain to add plain-English explanations (only new or changed endpoints are sent, as compact sketches).' : 'AI is off. That is fine: it only adds explanations, and you can enable it in settings.')),
-      h('div', { class: 'card wide' }, h('h3', {}, 'Request mix'),
-        h('div', { class: 'bar' }, ...cats.map(([c, n]) => h('i', { style: `width:${(n / total) * 100}%;background:${COLORS[c] || '#888'}`, title: `${c}: ${n}` }))),
-        h('div', { class: 'legend' }, ...cats.map(([c, n]) => h('span', { style: `--c:${COLORS[c] || '#888'}` }, `${c} ${n}`)))),
-      techCard(s),
-      h('div', { class: 'card' }, h('h3', {}, 'Static assets (rolled up)'),
-        ...Object.entries(s.assets || {}).map(([c, a]) => h('div', {}, h('b', {}, c), ` ${a.count} files · ${formatBytes(a.bytes)} · ${Object.keys(a.hosts).length} hosts`))),
-      h('div', { class: 'card' }, h('h3', {}, 'Security headers'),
-        h('dl', { class: 'kv' }, ...Object.entries(s.securityHeaders || {}).flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: v ? '' : 'sev-medium' }, v || 'missing')]))),
-      h('div', { class: 'card wide' }, h('h3', {}, 'Hosts'),
-        h('table', {}, h('tr', {}, ...['Host', 'Requests', 'Bytes', 'Party', 'Categories'].map((t) => h('th', {}, t))),
-          ...hosts.slice(0, 60).map(([host, v]) => h('tr', {}, h('td', { class: 'url' }, host), h('td', {}, v.count), h('td', {}, formatBytes(v.bytes)),
-            h('td', {}, v.thirdParty ? '3rd' : '1st'), h('td', {}, Object.entries(v.categories).map(([c, n]) => `${c} ${n}`).join(', ')))))),
-      s.cookies?.length ? h('div', { class: 'card wide' }, h('h3', {}, 'First-party cookie names'), h('div', { class: 'chips' }, ...s.cookies.map((c) => h('span', { class: 'pill mono' }, c)))) : null,
-    );
+    const [findings, storage, revs, settings] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory'), load('getSettings')]);
+    loadVulns(Object.entries(s?.tech || {}).map(([name, t]) => ({ name, version: t.version }))).then((news) => { if (news && state.tab === 'summary') renderView(); });
+    return summaryView(summarize({ site: s, endpoints: state.endpoints, findings, storage, history: revs }), {
+      site: s || {}, endpoints: state.endpoints, captureOn: state.captureOn, deepWatch: settings.deepWatch,
+      open: state.open, toggle: (key) => { if (!state.open.delete(key)) state.open.add(key); renderView(); },
+      openTab: go, openTech, openEndpoint: (id) => openEndpoint(state.endpoints.find((x) => x.id === id)),
+      action: (name, btn) => ({ check: () => runAction(btn, 'fullCheck'), detectTech: () => runAction(btn, 'detectTech'), open: () => openSite(), captureOpen: () => setCapture(true).then((ok) => ok && openSite()) })[name](),
+    });
   },
 
   endpoints() {
@@ -272,37 +219,6 @@ const views = {
           h('td', {}, r.duration ?? '')))));
   },
 
-  async findings() {
-    const all = (await load('getFindings')).filter((f) => f.source !== 'sketchy');
-    if (!all.length) return h('div', { class: 'empty' }, h('h2', {}, 'No findings yet'), h('p', {}, 'A full check scans the site’s scripts and looks for hidden content. It runs on this device, without AI.'),
-      h('button', { class: 'primary', disabled: !state.site, onclick: (e) => runAction(e.currentTarget, 'fullCheck') }, 'Full check'));
-    const q = state.fndFilter.toLowerCase();
-    const list = all.filter((f) => (state.fndSev === 'all' || f.severity === state.fndSev) && (!q || `${f.title} ${f.detail} ${f.evidence} ${findingInfo(f.type).name}`.toLowerCase().includes(q)));
-    const rank = (f) => SEVERITY_RANK[f.severity] ?? 9;
-    const byType = {};
-    for (const f of list) (byType[f.type] ||= []).push(f);
-    const groups = Object.entries(byType).map(([type, l]) => [type, l.sort((a, b) => rank(a) - rank(b))]).sort((a, b) => rank(a[1][0]) - rank(b[1][0]) || b[1].length - a[1].length);
-    const count = (s) => all.filter((f) => f.severity === s).length;
-    return h('div', {},
-      h('div', { class: 'toolbar' },
-        search('fnd', 'Search findings', state.fndFilter, (v) => { state.fndFilter = v; }),
-        h('span', { class: 'seg' }, ...['all', 'high', 'medium', 'low', 'info'].map((s) => h('button', { class: state.fndSev === s ? 'on' : '', title: SEVERITY_LABEL[s] || '', onclick: () => { state.fndSev = s; renderView(); } }, s === 'all' ? `All ${all.length}` : `${s[0].toUpperCase()}${s.slice(1)} ${count(s)}`))),
-        h('button', { class: 'link', onclick: () => go('sketchy') }, 'Behaviour findings are under Risk')),
-      ...groups.map(([type, l]) => {
-        const info = findingInfo(type);
-        return h('details', { class: 'card fgroup', 'data-k': `fnd:${type}`, open: l[0].severity !== 'info' || !!q || state.fndSev === 'info' },
-          h('summary', {}, h('span', { class: `sev-dot sev-${l[0].severity}` }), h('b', {}, info.name), h('span', { class: 'muted' }, l.length)),
-          info.why ? h('p', { class: 'muted' }, info.why, info.todo ? ` ${info.todo}` : '') : null,
-          h('table', {}, ...l.map((f) => {
-            const ep = f.endpointId && state.endpoints.find((x) => x.id === f.endpointId);
-            return h('tr', {}, h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
-              h('td', {}, h('b', {}, f.title), h('div', { class: 'muted pre' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null,
-                ep ? h('div', {}, h('a', { href: '#', onclick: (e) => { e.preventDefault(); openEndpoint(ep); } }, 'Open endpoint')) : null));
-          })));
-      }),
-      list.length ? null : h('p', { class: 'muted' }, 'Nothing matches this filter.'));
-  },
-
   async storage() {
     const { entries, idb, stats } = await load('getStorage');
     const q = state.stFilter.toLowerCase();
@@ -344,38 +260,8 @@ const views = {
         h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(reload, 1500)) }, 'Refresh'),
         h('span', { class: 'muted' }, `${list.length} entries`)),
       entries.length ? h('table', {}, h('tr', {}, ...['area', 'name', 'domain / scope', 'kind', 'flags', 'expires / size', 'value'].map((t) => h('th', {}, t))), ...list.map(row))
-        : h('div', { class: 'empty' }, h('h2', {}, 'No storage yet'), h('p', {}, 'With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
+        : h('div', { class: 'empty' }, h('h2', {}, 'No storage yet'), h('p', {}, 'Reload the page while recording. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
       h('p', { class: 'offline-note', style: 'margin-top:12px' }, h('b', {}, 'Values stay on this machine. '), 'They are masked on screen until you click show, masked in exports unless you allow it in settings, and never sent to an AI (only key names and kinds are).'));
-  },
-
-  async sketchy() {
-    const [{ score, findings, signals }, settings] = await Promise.all([load('getSketchy'), send('getSettings')]);
-    const deepNote = settings.deepWatch ? null : h('p', { class: 'offline-note', style: 'margin-bottom:12px' }, h('b', {}, '● Deep runtime watch is off. '),
-      'Network, DOM, cookie and code checks still run. Turn it on in settings to also catch canvas/WebGL/audio fingerprinting, clipboard tricks and pop-ups (it hooks page APIs, which a few anti-bot systems notice).');
-    const recheck = h('button', { class: 'primary', disabled: !state.site, onclick: (e) => runAction(e.currentTarget, 'detectSketchy') }, 'Re-check now');
-    if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('h2', {}, 'Not checked yet'),
-      h('p', {}, 'Watches what the site does in your browser: fingerprinting (canvas, WebGL, audio, fonts, navigator probing), session replay and keystroke listeners, third-party scripts reading password/email fields, personal data sent to third parties, local-network probing, crypto-mining, hidden autofill traps, pop-ups without a click, back-button hijacking, clipboard tricks and obfuscated or anti-debugging code.'),
-      h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck));
-    const sevOrder = { high: 0, medium: 1, low: 2, info: 3 };
-    const byCat = {};
-    for (const f of findings) (byCat[f.category] ||= []).push(f);
-    return h('div', {}, deepNote,
-      h('div', { class: 'grid' },
-        h('div', { class: 'card' }, h('h3', {}, 'Risk score'),
-          h('div', { class: `gauge lvl-${score.level}`, style: `--p:${score.score}` }, h('span', {}, score.score)),
-          h('div', { style: 'text-align:center;margin-top:6px' }, h('b', {}, LEVEL_LABEL[score.level])),
-          h('div', { class: 'muted', style: 'text-align:center' }, `checked ${timeAgo(score.ts)} · ${signals.net} network + ${signals.rt} runtime signals`)),
-        h('div', { class: 'card', style: 'grid-column: span 2' }, h('h3', {}, 'Breakdown'),
-          ...Object.entries(CATEGORIES).map(([k, label]) => h('div', { class: 'brk' }, h('span', {}, label),
-            h('div', { class: 'bar' }, h('i', { style: `width:${((score.breakdown[k] || 0) / 45) * 100}%;background:${(score.breakdown[k] || 0) >= 25 ? 'var(--bad)' : (score.breakdown[k] || 0) >= 10 ? 'var(--warn)' : 'var(--control)'}` })),
-            h('b', {}, score.breakdown[k] || 0))),
-          h('div', { style: 'margin-top:10px' }, recheck))),
-      ...Object.entries(CATEGORIES).filter(([k]) => byCat[k]).map(([k, label]) => h('div', { class: 'card', style: 'margin-top:12px' },
-        h('h3', {}, `${label} (${byCat[k].length})`),
-        h('table', {}, ...byCat[k].sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity]).map((f) => h('tr', {},
-          h('td', { class: `sev-${f.severity}`, style: 'width:70px' }, f.severity),
-          h('td', {}, h('b', {}, f.title), h('div', { class: 'muted' }, f.detail || ''), f.evidence ? h('code', {}, truncate(String(f.evidence), 300)) : null)))))),
-      findings.length ? null : h('div', { class: 'empty' }, h('b', { class: 'ok' }, 'Nothing sketchy detected so far. '), 'Keep browsing with capture on; signals accumulate.'));
   },
 
   async history() {
@@ -525,7 +411,7 @@ const views = {
             h('td', { class: 'mono' }, ...o.rootFields.flatMap((f, i) => [i ? ', ' : '', schema && by.get(roots.find(([, r]) => r === (o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType))?.[1])?.fields?.some((x) => x.name === f)
               ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType, name: f }); } }, f) : f])),
             h('td', { class: 'mono muted' }, Object.entries(o.variables || {}).map(([k, v]) => `$${k}: ${v}`).join(', ')),
-            h('td', {}, o.hits)))) : h('p', { class: 'muted' }, 'No operations recorded yet. Browse the site with capture on.'),
+            h('td', {}, o.hits)))) : h('p', { class: 'muted' }, 'No operations recorded yet. Use the site while recording.'),
         !observed && schema ? h('div', {},
           h('h3', {}, `Never used by the site (${unused.length} of ${totalRoot} root fields)`),
           h('p', { class: 'muted' }, 'These operations exist on the server but the site’s UI never called them while you browsed: admin tools, old features, or things only some users see.'),
@@ -545,7 +431,7 @@ const views = {
       renderView();
     } }, 'Turn on WebSocket capture');
     const explain = h('p', { class: 'muted' }, 'Firefox lets extensions see only the WebSocket handshake, not the messages. WebSocket capture hooks WebSocket.prototype in captured pages (send, onmessage, addEventListener) and adds a read-only listener to each socket. It never changes or delays messages. It is off by default because it runs inside the page. Sockets opened inside web workers can’t be seen.');
-    if (!socks.length) return h('div', { class: 'empty' }, h('h2', {}, 'No sockets yet'), explain, settings.wsCapture ? h('p', {}, 'Capture is on. Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
+    if (!socks.length) return h('div', { class: 'empty' }, h('h2', {}, 'No sockets yet'), explain, settings.wsCapture ? h('p', {}, 'Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
     const sel = socks.find((e) => e.id === state.wsSel) || socks[0];
     state.wsSel = sel.id;
     const w = sel.ws;
@@ -553,7 +439,7 @@ const views = {
       h('div', { class: 'mono' }, truncate(e.template, 70)),
       h('small', { class: 'muted' }, e.ws ? `${e.ws.in}⬇ ${e.ws.out}⬆ · ${Object.keys(e.ws.messages).length} message types · ${(e.ws.protos || []).join(', ')}` : `${e.hits} handshake${e.hits === 1 ? '' : 's'} · no messages captured`))));
     if (!w) {
-      return h('div', { class: 'ws-wrap' }, list, h('div', {}, h('h3', {}, sel.template), explain, settings.wsCapture ? h('p', {}, 'Capture is on: reload the page to record this socket’s messages.') : enableBtn));
+      return h('div', { class: 'ws-wrap' }, list, h('div', {}, h('h3', {}, sel.template), explain, settings.wsCapture ? h('p', {}, 'Reload the page to record this socket’s messages.') : enableBtn));
     }
     const msgs = Object.values(w.messages).sort((a, b) => b.count - a.count);
     const frames = await load('getWsFrames', { endpointId: sel.id, limit: 400 });
@@ -588,7 +474,7 @@ const views = {
 
   async pages() {
     const pages = await load('getPages');
-    if (!pages.length) return h('div', { class: 'empty' }, h('h2', {}, 'No pages yet'), h('p', {}, 'Pages are recorded when you browse with capture on.'));
+    if (!pages.length) return h('div', { class: 'empty' }, h('h2', {}, 'No pages yet'), h('p', {}, 'Pages appear here when you browse the site while recording.'));
     return h('div', {}, ...pages.sort((a, b) => b.ts - a.ts).map((p) => h('details', { class: 'card', style: 'margin-bottom:8px', 'data-k': `page:${p.url}` },
       h('summary', {}, h('b', {}, p.title || '(untitled)'), ' ', h('span', { class: 'mono muted' }, p.url)),
       h('dl', { class: 'kv' },
@@ -644,32 +530,6 @@ function endpointStats(list) {
     cell('auth seen', count((e) => (e.auth?.length ? e.auth : ['none']))));
 }
 
-/** Technologies grouped by category (webappanalyzer categories, or SiteLore's built-in kinds). */
-function techCard(s) {
-  const card = techCardNow(s);
-  const items = Object.entries(s.tech || {}).map(([name, t]) => ({ name, version: t.version }));
-  loadVulns(items).then((news) => { if (news && card.isConnected) card.replaceWith(techCardNow(s)); });
-  return card;
-}
-
-function techCardNow(s) {
-  const groups = {};
-  for (const [name, t] of Object.entries(s.tech || {})) (groups[techCategory(t)] ||= []).push([name, t]);
-  const src = s.techSource;
-  const redetect = h('button', { onclick: (e) => runAction(e.currentTarget, 'detectTech') }, 'Re-detect');
-  return h('div', { class: 'card wide' }, h('h3', {}, 'Technologies'),
-    Object.keys(groups).length ? h('div', { class: 'techgrid' }, ...Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0])).map(([kind, list]) =>
-      h('div', { class: 'techgroup' }, h('div', { class: 'techcat' }, kind),
-        ...list.sort((a, b) => a[0].localeCompare(b[0])).map(([name, t]) => h('div', { class: 'tech click', onclick: () => openTech(name, t), title: t.description || t.evidence || '' },
-          logo(name), h('span', { class: 'name' }, name), t.version ? h('span', { class: 'ver' }, t.version) : null, vulnTag(name, t.version),
-          t.confidence && t.confidence < 100 ? h('span', { class: 'dim' }, ` ${t.confidence}%`) : null)))))
-      : h('div', { class: 'muted' }, 'Nothing detected yet. Reload a page with capture on.'),
-    h('div', { class: 'techsrc muted' },
-      src ? ['Fingerprints: ', h('a', { href: src.repo, target: '_blank', rel: 'noopener' }, src.name), ` (open source, ${src.license})`, src.count ? ` · ${src.count.toLocaleString()} rules` : '', src.fetchedAt ? ` · updated ${timeAgo(src.fetchedAt)}` : '']
-        : 'Built-in rules only so far. The open-source webappanalyzer rules load on the next page view (toggle in settings).',
-      ' ', redetect));
-}
-
 function openTech(name, t) {
   fill($('drawerBody'), 
     h('h2', {}, logo(name), ` ${name}${t.version ? ' ' + t.version : ''}`),
@@ -685,8 +545,6 @@ function openTech(name, t) {
   showDrawer();
 }
 
-function card(title, ...body) { return h('div', { class: 'card' }, h('h3', {}, title), ...body); }
-
 let typing;
 /** Search box: re-renders shortly after you stop typing and keeps focus and cursor. */
 function search(key, placeholder, value, set) {
@@ -697,14 +555,14 @@ function search(key, placeholder, value, set) {
 function remember(view) {
   const el = view.contains(document.activeElement) ? document.activeElement : null;
   return {
-    top: view.scrollTop,
+    top: document.scrollingElement.scrollTop,
     open: new Map([...view.querySelectorAll('details[data-k]')].map((d) => [d.dataset.k, d.open])),
     focus: el && { key: el.dataset.k, tag: el.localName, text: el.dataset.k ? '' : el.textContent, value: el.value, from: el.selectionStart, to: el.selectionEnd },
   };
 }
 function restore(view, was) {
   for (const d of view.querySelectorAll('details[data-k]')) if (was.open.has(d.dataset.k)) d.open = was.open.get(d.dataset.k);
-  view.scrollTop = was.top;
+  document.scrollingElement.scrollTop = was.top;
   const f = was.focus;
   if (!f) return;
   const el = [...view.querySelectorAll(f.tag)].find((x) => (f.key ? x.dataset.k === f.key : x.textContent === f.text));
@@ -717,10 +575,8 @@ let renderSeq = 0;
 let shown = '';
 async function renderView() {
   const seq = ++renderSeq;
-  const name = currentView();
-  document.body.classList.toggle('mode-simple', state.mode === 'simple');
-  document.querySelectorAll('#modeSeg button').forEach((b) => { b.classList.toggle('on', b.dataset.mode === state.mode); b.setAttribute('aria-pressed', b.dataset.mode === state.mode); });
-  document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === state.tab); b.setAttribute('aria-current', b.dataset.tab === state.tab ? 'page' : 'false'); });
+  const name = state.tab;
+  document.querySelectorAll('#tabs a').forEach((a) => { if (a.dataset.tab === state.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   let node;
   try { node = state.origin ? await views[name]() : emptyState(); }
   catch (e) {
@@ -732,7 +588,7 @@ async function renderView() {
   const key = `${state.origin}|${name}`;
   const was = key === shown ? remember(view) : null;
   view.replaceChildren(node);
-  if (was) restore(view, was); else view.scrollTop = 0;
+  if (was) restore(view, was); else document.scrollingElement.scrollTop = 0;
   shown = key;
 }
 
@@ -860,7 +716,8 @@ async function runAction(btn, type, extra = {}) {
 
 function showProgress(done, total, label) {
   $('progress').hidden = false;
-  $('progress').querySelector('div').style.width = `${Math.round((done / Math.max(total, 1)) * 100)}%`;
+  $('progress').querySelector('progress').value = Math.round((done / Math.max(total, 1)) * 100);
+  $('progress').querySelector('progress').hidden = done >= total;
   $('progress').querySelector('span').textContent = label;
   $('progress').classList.toggle('failed', String(label).startsWith('⚠'));
   clearTimeout(showProgress.t);
@@ -884,7 +741,7 @@ async function setCapture(on) {
   if (!state.origin) return false;
   try {
     await send('toggleCapture', { origin: state.origin, on });
-    showProgress(1, 1, on ? 'Capture is on. Reload the site’s tab to record everything from the start.' : 'Capture is off. What was recorded stays here.');
+    showProgress(1, 1, on ? 'Recording. Reload the site’s tab to record everything from the start.' : 'Recording is off. What was recorded stays here.');
     await loadSites();
     await refresh();
     return true;
@@ -915,7 +772,7 @@ async function exportAs(kind) {
     else {
       const spec = toOpenAPI(data);
       const ops = spec['x-sitelore'].operations;
-      if (!ops) { showProgress(1, 1, 'No API endpoints recorded yet: browse the site with capture on, then export again.'); return; }
+      if (!ops) { showProgress(1, 1, 'No API endpoints recorded yet: use the site while recording, then export again.'); return; }
       if (kind === 'openapi') download(`${name}.openapi.json`, JSON.stringify(spec, null, 2), 'application/json');
       else download(`${name}.postman_collection.json`, JSON.stringify(toPostman(spec), null, 2), 'application/json');
       const sk = spec['x-sitelore'].skipped;
@@ -927,15 +784,15 @@ async function exportAs(kind) {
 }
 
 // ---------------------------------------------------------------- wiring
-$('modeSeg').onclick = (e) => { const m = e.target.closest('button')?.dataset.mode; if (m && m !== state.mode) setMode(m); };
+$('site').onchange = (e) => { if (e.target.value) routeTo(e.target.value, state.tab); };
 $('captureToggle').onchange = (e) => setCapture(e.target.checked);
 $('checkBtn').onclick = (e) => runAction(e.currentTarget, 'fullCheck');
-$('scanBtn').onclick = (e) => runAction(e.currentTarget, 'scanJS').then((r) => r && go('findings'));
-$('huntBtn').onclick = (e) => runAction(e.currentTarget, 'findHidden').then((r) => r && go('findings'));
-$('sketchBtn').onclick = (e) => runAction(e.currentTarget, 'detectSketchy').then((r) => r && go('sketchy'));
+$('scanBtn').onclick = (e) => runAction(e.currentTarget, 'scanJS').then((r) => r && go('summary'));
+$('huntBtn').onclick = (e) => runAction(e.currentTarget, 'findHidden').then((r) => r && go('summary'));
+$('sketchBtn').onclick = (e) => runAction(e.currentTarget, 'detectSketchy').then((r) => r && go('summary'));
 $('probeBtn').onclick = (e) => {
   if (!confirm('Probe sends GET requests to addresses found in the site’s code but never seen in traffic (same site, one at a time).\nOnly do this on sites you own or are authorised to test. Continue?')) return;
-  runAction(e.currentTarget, 'probe').then((r) => r && go('findings'));
+  runAction(e.currentTarget, 'probe').then((r) => r && go('summary'));
 };
 $('analyzeBtn').onclick = async (e) => {
   const btn = e.currentTarget;
@@ -950,7 +807,7 @@ $('analyzeBtn').onclick = async (e) => {
 };
 $('exportMenu').addEventListener('click', (e) => { const kind = e.target.closest('[data-export]')?.dataset.export; if (kind) exportAs(kind); });
 $('wipeBtn').onclick = async () => {
-  if (!state.origin || !confirm(`Delete everything stored for ${state.origin} and stop capturing it?\nThis cannot be undone. Export first if you want to keep a copy.`)) return;
+  if (!state.origin || !confirm(`Delete everything stored for ${state.origin} and stop recording it?\nThis cannot be undone. Export first if you want to keep a copy.`)) return;
   try {
     const r = await send('wipeSite', { origin: state.origin });
     await loadSites();
@@ -983,14 +840,12 @@ document.addEventListener('keydown', (e) => {
   const open = menus.find((m) => m.open);
   if (open) { open.open = false; open.querySelector('summary').focus(); } else closeDrawer();
 });
-$('siteFilter').oninput = renderSites;
-$('tabs').onclick = (e) => { const t = e.target.closest('button')?.dataset.tab; if (t) go(t); };
 window.addEventListener('hashchange', applyRoute);
 window.addEventListener('popstate', () => { if (!location.hash && state.origin) applyRoute(); });
 
 // ---------------------------------------------------------------- live updates
 // Views that redraw by themselves. The others hold things you are reading or typing: only the header follows.
-const LIVE = new Set(['simple', 'overview', 'endpoints', 'findings', 'sketchy', 'storage', 'history', 'sockets']);
+const LIVE = new Set(['summary', 'endpoints', 'storage', 'history', 'sockets']);
 let refreshTimer = null;
 let stale = false;
 function refreshSoon() {
@@ -1001,7 +856,7 @@ function refreshSoon() {
     const sel = getSelection();
     if (sel && !sel.isCollapsed && $('view').contains(sel.anchorNode)) { refreshSoon(); return; } // text is being selected
     loadSites().catch(() => {});
-    refresh({ render: LIVE.has(currentView()) });
+    refresh({ render: LIVE.has(state.tab) });
   }, 2000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && stale) { stale = false; refreshSoon(); } });
@@ -1015,8 +870,7 @@ async function readSettings() {
   const [ai, settings] = await Promise.all([send('aiStatus'), send('getSettings')]);
   state.aiOn = ai.enabled;
   state.probing = !!settings.activeProbing;
-  state.prefMode = settings.uiMode === 'expert' ? 'expert' : 'simple';
-  fill($('aiState'), state.aiOn ? h('span', {}, h('b', {}, '● AI on'), ' (optional layer)') : h('span', {}, h('b', {}, '● Local mode'), ' (no AI needed)'));
+  $('tabs').querySelector('[data-tab=ask]').hidden = !state.aiOn;
 }
 // settings live on another page: read them again when you come back
 window.addEventListener('focus', () => readSettings().then(() => { if (state.origin) refreshSoon(); }).catch(() => {}));

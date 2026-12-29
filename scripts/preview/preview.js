@@ -181,10 +181,10 @@ if (page === 'dashboard') location.hash = '#' + encodeURIComponent(ORIGIN);
 await import(`/${page}/${page}.js`);
 await sleep(1500);
 if (page === 'dashboard') {
-  const open = params.get('open'); // comma-separated data-k values to expand in the Simple view
+  const open = params.get('open'); // comma-separated data-k values to expand in the Summary
   if (open) { for (const k of open.split(',')) { const d = document.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; } }
   const tab = params.get('tab');
-  if (tab) document.querySelector(`#tabs button[data-tab="${tab}"]`)?.click();
+  if (tab) location.hash = `#${encodeURIComponent(ORIGIN)}/${tab}`; // not a click: the <base> above would turn the link into another page
   await sleep(1200);
   const click = params.get('click');
   if (click) { document.querySelector(click)?.click(); await sleep(900); }

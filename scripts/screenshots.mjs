@@ -50,18 +50,15 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 const SHOTS = [
   ['popup', 'view=popup', 360, 560],
-  ['simple', 'view=dashboard&open=topic:sharing', 1440, 960],
-  ['overview', 'view=dashboard&tab=overview', 1440, 960],
+  ['summary', 'view=dashboard&open=find:sketchy:vulnerable-library', 1280, 1100],
   ['endpoints', 'view=dashboard&tab=endpoints', 1440, 960],
   ['graphql', 'view=dashboard&tab=graphql', 1440, 960],
   ['sockets', 'view=dashboard&tab=sockets', 1440, 960],
   ['history', 'view=dashboard&tab=history', 1440, 960],
   ['storage', 'view=dashboard&tab=storage', 1440, 960],
-  ['risk', 'view=dashboard&tab=sketchy', 1440, 960],
-  ['findings', 'view=dashboard&tab=findings', 1440, 960],
   ['settings', 'view=options', 1000, 1400],
   // layout checks, not used in the README: written only when named
-  ['narrow', 'view=dashboard&open=topic:storage', 600, 1000, true],
+  ['narrow', 'view=dashboard&open=more:risk', 390, 1000, true],
   ['drawer', 'view=dashboard&tab=endpoints&click=details.group tr.click', 1440, 960, true],
 ];
 // Chromium over the DevTools protocol: wait until the page sets document.title = 'READY', then capture.

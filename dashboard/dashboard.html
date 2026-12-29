@@ -2,74 +2,52 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
   <title>SiteLore</title>
   <link rel="icon" href="../icons/icon.svg">
   <link rel="stylesheet" href="../ui/theme.css">
   <link rel="stylesheet" href="dashboard.css">
 </head>
-<body class="mode-simple">
-  <aside>
-    <div class="brand"><img src="../icons/icon.svg" alt=""><div><b>SiteLore</b><small>Website knowledge base</small></div></div>
-    <label class="side-label" for="siteFilter">Sites</label>
-    <input id="siteFilter" type="search" placeholder="Filter sites">
-    <nav id="sites" aria-label="Sites"></nav>
-    <div id="aiState" class="offline-note"></div>
-    <div class="aside-foot">
-      <button id="importBtn" title="Load a knowledge base file exported from SiteLore">Import file</button>
-      <input type="file" id="importFile" accept=".json" hidden>
-      <a href="#" id="optsLink">Settings</a>
-    </div>
-  </aside>
-  <main>
-    <header id="siteHeader">
-      <div class="head-id">
-        <div class="crumb"><h1 id="siteTitle">Pick a site</h1></div>
-        <div id="siteMeta" class="muted"></div>
-      </div>
-      <div class="actions">
-        <label class="capture" title="Record this site's traffic while you browse it"><span id="captureText">Capture off</span><input type="checkbox" id="captureToggle"></label>
-        <span class="seg" id="modeSeg" role="group" aria-label="View">
-          <button data-mode="simple" title="The findings in plain words">Simple</button>
-          <button data-mode="expert" title="Every request, endpoint and tool">Expert</button>
-        </span>
-        <button id="checkBtn" class="primary" title="Scan scripts, look for hidden content, identify technologies and re-check the risk. Runs on this device, without AI.">Full check</button>
-        <details class="menu expert-only" id="toolsMenu"><summary>Tools</summary><div>
-          <button id="scanBtn">Scan scripts<small>Addresses, keys and source maps in the site's JS, robots.txt and sitemap</small></button>
-          <button id="huntBtn">Find hidden content<small>Fields never shown, hidden links, comments, feeds</small></button>
-          <button id="sketchBtn">Check behaviour<small>Fingerprinting, leaks, pop-ups, risk score</small></button>
-          <button id="probeBtn">Probe unseen endpoints<small id="probeNote">Sends GET requests to the site</small></button>
-          <button id="analyzeBtn">AI explain<small id="analyzeNote">Optional: plain-English notes on endpoints</small></button>
-        </div></details>
-        <details class="menu" id="exportMenu"><summary>Export</summary><div>
-          <button data-export="summary">Summary<small>The Simple view as a readable page (.md)</small></button>
-          <button data-export="md">Full report<small>Everything, for documentation (.md)</small></button>
-          <button data-export="json">Knowledge base<small>Can be imported again (.json)</small></button>
-          <button data-export="openapi">OpenAPI 3.1<small>API description for other tools (.json)</small></button>
-          <button data-export="postman">Postman collection<small>Ready-made requests (.json)</small></button>
-          <hr>
-          <button id="wipeBtn" class="danger">Delete this site's data</button>
-        </div></details>
-      </div>
-    </header>
-    <div id="progress" class="progress" role="status" hidden><div></div><span></span></div>
-    <nav class="tabs expert-only" id="tabs" aria-label="Expert views">
-      <button data-tab="overview" class="on">Overview</button>
-      <span class="tabsep" aria-hidden="true"></span>
-      <button data-tab="endpoints">Endpoints</button>
-      <button data-tab="requests">Requests</button>
-      <button data-tab="graphql">GraphQL</button>
-      <button data-tab="sockets">Sockets</button>
-      <button data-tab="pages">Pages</button>
-      <span class="tabsep" aria-hidden="true"></span>
-      <button data-tab="findings">Findings</button>
-      <button data-tab="sketchy">Risk</button>
-      <button data-tab="storage">Storage</button>
-      <button data-tab="history">History</button>
-      <span class="tabsep" aria-hidden="true"></span>
-      <button data-tab="ask">Ask AI</button>
-    </nav>
-    <section id="view" tabindex="-1"></section>
-  </main>
+<body>
+  <header>
+    <label for="site" class="muted">Site</label>
+    <select id="site"></select>
+    <label class="record" id="recordLabel"><input type="checkbox" id="captureToggle">Record this site</label>
+    <span id="siteMeta" class="muted"></span>
+    <button id="checkBtn" title="Scans the site’s scripts, looks for hidden content, identifies technologies and works out the risk. Runs on this device, without AI.">Check again</button>
+    <details class="menu" id="exportMenu"><summary>Export…</summary><div>
+      <button data-export="summary">Summary<small>This page as readable text (.md)</small></button>
+      <button data-export="md">Full report<small>Everything, for documentation (.md)</small></button>
+      <button data-export="json">All data<small>Can be imported again (.json)</small></button>
+      <button data-export="openapi">OpenAPI 3.1<small>API description for other tools (.json)</small></button>
+      <button data-export="postman">Postman collection<small>Ready-made requests (.json)</small></button>
+    </div></details>
+    <details class="menu" id="moreMenu"><summary>More…</summary><div>
+      <button id="scanBtn">Only scan the scripts<small>Addresses, keys and source maps in the site’s code, robots.txt and sitemap</small></button>
+      <button id="huntBtn">Only look for hidden content<small>Fields never shown, hidden links, comments, feeds</small></button>
+      <button id="sketchBtn">Only check the behaviour<small>Fingerprinting, leaks, pop-ups, risk</small></button>
+      <button id="probeBtn">Try addresses never used<small id="probeNote"></small></button>
+      <button id="analyzeBtn">Explain with AI<small id="analyzeNote"></small></button>
+      <hr>
+      <button id="importBtn">Import a file<small>Data exported from SiteLore (.json)</small></button>
+      <button id="wipeBtn" class="danger">Delete this site’s data</button>
+    </div></details>
+    <input type="file" id="importFile" accept=".json" hidden>
+    <a href="../options/options.html" id="optsLink">Settings</a>
+  </header>
+  <nav id="tabs" aria-label="Sections">
+    <a data-tab="summary">Summary</a>
+    <a data-tab="endpoints">Endpoints</a>
+    <a data-tab="requests">Requests</a>
+    <a data-tab="graphql">GraphQL</a>
+    <a data-tab="sockets">Sockets</a>
+    <a data-tab="pages">Pages</a>
+    <a data-tab="storage">Storage</a>
+    <a data-tab="history">History</a>
+    <a data-tab="ask" hidden>Ask AI</a>
+  </nav>
+  <div id="progress" class="progress" role="status" hidden><progress max="100"></progress><span></span></div>
+  <main id="view" tabindex="-1"></main>
   <div id="drawer" class="drawer" role="dialog" aria-label="Details" tabindex="-1" hidden><button class="close" id="drawerClose" title="Close (Esc)">Close</button><div id="drawerBody"></div></div>
   <script type="module" src="dashboard.js"></script>
 </body>

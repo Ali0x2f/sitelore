@@ -8,7 +8,7 @@ Everything to paste into the AMO submission form, plus notes for the reviewer.
 2. Go to https://addons.mozilla.org/developers/addon/submit/distribution and sign in.
 3. Choose **On this site** (listed) and upload the zip.
 4. Source code: SiteLore has **no build step, no bundler, no minification**. Answer **No** to "Do you need to submit source code?" (the package *is* the source). If a reviewer asks, point them to this repository and tag.
-5. Fill in the listing with the text below, add screenshots (`docs/screenshots/`: simple, popup, overview, endpoints, findings, graphql, sockets, history; regenerate with `CHROME=… npm run screenshots`), set the privacy policy (paste `PRIVACY.md`).
+5. Fill in the listing with the text below, add screenshots (`docs/screenshots/`: summary, popup, endpoints, graphql, sockets, history; regenerate with `CHROME=… npm run screenshots`), set the privacy policy (paste `PRIVACY.md`).
 6. Paste the reviewer notes below into **Notes to Reviewer**.
 7. After approval, download the signed `.xpi` from AMO and attach it to the GitHub release.
 
@@ -33,7 +33,7 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 
 > SiteLore turns the sites you choose into a local, searchable knowledge base of how they work, right in your browser. Nothing leaves your device unless you configure an AI provider.
 >
-> **Two views.** Simple tells you in plain words whether anything about a site is worrying, what stands out and who else hears about your visit. Expert shows every request, endpoint and tool.
+> **Plain words first.** The Summary tells you whether anything about a site is worrying, what was found and who else hears about your visit. Every finding opens to its evidence, and every request and endpoint is one tab away.
 >
 > **What it maps**
 > • Every request: endpoints grouped into URL templates (/users/{id}), statuses, auth kinds, hosts and third parties
@@ -72,8 +72,8 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 >
 > **Page interaction.** On captured sites, `content/content.js` reads the page (inline JSON, links, forms, meta tags) without changing it. Two opt-in settings, off by default, hook page APIs with `exportFunction`: "Deep behaviour watch" (`content/watch.js`) counts calls to fingerprinting-related APIs, and "Live messages (WebSocket)" (`content/wscapture.js`) reads WebSocket messages. Both call the original functions unchanged. For vulnerability alerts (on by default, can be limited to captured sites or turned off) the same read-only probe runs once per page load, and once more a few seconds later, in a reduced form: it reads library version globals, script addresses and a few selectors, no page text or HTML, and keeps the result in memory only. The popup runs a one-time read-only probe (`content/techprobe.js`) in the active tab to list its technologies.
 >
-> **Network requests SiteLore makes itself**: the rule files, logos and vulnerability list above; AI providers only if the user configures one and grants the optional `websiteContent` data-collection permission (prompted when saving settings); and user-initiated requests to the inspected site (script scan as part of "Full check", opt-in probe, GraphQL introspection/query after a confirm dialog, mutations are never sent).
+> **Network requests SiteLore makes itself**: the rule files, logos and vulnerability list above; AI providers only if the user configures one and grants the optional `websiteContent` data-collection permission (prompted when saving settings); and user-initiated requests to the inspected site (script scan as part of "Check", opt-in probe, GraphQL introspection/query after a confirm dialog, mutations are never sent).
 >
 > **Data collection:** `data_collection_permissions.required: ["none"]`, `optional: ["websiteContent"]` (AI only). No telemetry, no developer server.
 >
-> **To test:** open any site → SiteLore popup → "Record and reload" → browse → open the popup again and click its main button for the dashboard, then "Full check"; switch between Simple and Expert at the top right. The popup's "Built with" section works on any page without capture.
+> **To test:** open any site → SiteLore popup → "Record and reload" → browse → open the popup again and click its main button for the dashboard, then "Check"; the tabs below the header have the details. The popup's "Built with" section works on any page without capture.
