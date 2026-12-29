@@ -8,7 +8,7 @@ Everything to paste into the AMO submission form, plus notes for the reviewer.
 2. Go to https://addons.mozilla.org/developers/addon/submit/distribution and sign in.
 3. Choose **On this site** (listed) and upload the zip.
 4. Source code: SiteLore has **no build step, no bundler, no minification**. Answer **No** to "Do you need to submit source code?" (the package *is* the source). If a reviewer asks, point them to this repository and tag.
-5. Fill in the listing with the text below, add screenshots (`docs/screenshots/`: summary, popup, endpoints, graphql, sockets, history; regenerate with `CHROME=… npm run screenshots`), set the privacy policy (paste `PRIVACY.md`).
+5. Fill in the listing with the text below, add screenshots (`docs/screenshots/`: summary, popup, traffic, graphql, messages, storage, changes; regenerate with `CHROME=… npm run screenshots`), set the privacy policy (paste `PRIVACY.md`).
 6. Paste the reviewer notes below into **Notes to Reviewer**.
 7. After approval, download the signed `.xpi` from AMO and attach it to the GitHub release.
 
@@ -33,7 +33,7 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 
 > SiteLore turns the sites you choose into a local, searchable knowledge base of how they work, right in your browser. Nothing leaves your device unless you configure an AI provider.
 >
-> **Plain words first.** The Summary tells you whether anything about a site is worrying, what was found and who else hears about your visit. Every finding opens to its evidence, and every request and endpoint is one tab away.
+> **Plain words first.** The Summary tells you whether anything about a site is worrying, what was found and who else hears about your visit. Every finding opens to its evidence, and every request and address is one tab away.
 >
 > **What it maps**
 > • Every request: endpoints grouped into URL templates (/users/{id}), statuses, auth kinds, hosts and third parties

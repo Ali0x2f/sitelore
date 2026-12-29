@@ -96,7 +96,7 @@ export function summaryView(s, ui) {
   return h('div', { class: 'summary' },
     h('div', {}, ...top, ...found, ...details,
       h('p', { class: 'muted small' }, 'Worked out on your device from the traffic SiteLore saw. It can miss things that did not happen while you browsed.')),
-    h('aside', {}, ...hears, ...built, ...short('Kept in your browser', 'storage', 'See them', 'storage'), ...short('What changed', 'changes', 'See all changes', 'history')));
+    h('aside', {}, ...hears, ...built, ...short('Kept in your browser', 'storage', 'See them', 'storage'), ...short('What changed', 'changes', 'See all changes', 'changes')));
 }
 
 function nextStep(s, ui) {

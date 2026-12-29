@@ -28,7 +28,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 <table>
 <tr>
 <td><img src="docs/screenshots/popup.png" alt="SiteLore popup: verdict, risk, vulnerable libraries and top findings" width="260"></td>
-<td><img src="docs/screenshots/endpoints.png" alt="SiteLore endpoints: every address the site talks to, grouped by path" width="560"></td>
+<td><img src="docs/screenshots/traffic.png" alt="SiteLore Traffic: every address the site talks to, with methods, counts and results" width="560"></td>
 </tr>
 </table>
 
@@ -38,8 +38,8 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 <summary><b>More screenshots</b>: GraphQL, WebSocket messages, change history, storage, settings</summary>
 
 <img src="docs/screenshots/graphql.png" alt="GraphQL schema viewer with operations the site never calls" width="860">
-<img src="docs/screenshots/sockets.png" alt="WebSocket message types and frame log" width="860">
-<img src="docs/screenshots/history.png" alt="Change history timeline" width="860">
+<img src="docs/screenshots/messages.png" alt="Live messages by type, with a log" width="860">
+<img src="docs/screenshots/changes.png" alt="What changed between visits" width="860">
 <img src="docs/screenshots/storage.png" alt="Cookies, localStorage and sessionStorage" width="860">
 <img src="docs/screenshots/settings.png" alt="Settings" width="860">
 </details>
@@ -80,7 +80,7 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 1. **Capture.** Open a site, click the toolbar button, choose **Record and reload** and use the site for a moment.
 2. **Read the summary.** The popup's main button opens the **Summary**: a verdict, what was found and short answers about the site. Click any line for what it means, what you can do and the evidence.
 3. **Check the site.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
-4. **Go deeper.** The other tabs have the endpoints, requests, GraphQL, sockets, pages, storage and history. Single checks, the prober, AI and import are under *More…*.
+4. **Go deeper.** *Traffic* lists every address, GraphQL operation, live message, page and request. *Storage* shows what is kept in your browser, *Changes* what is different since last time. Single checks, the prober, AI and import are under *More…*.
 5. **Export.** A readable summary, the full Markdown report, a JSON KB, an OpenAPI 3.1 spec or a Postman collection.
 6. **Ask (optional).** With an AI provider set, *AI explain* shows a token estimate first, then describes new or changed endpoints; *Ask AI* answers questions about the site.
 

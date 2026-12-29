@@ -51,15 +51,16 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const SHOTS = [
   ['popup', 'view=popup', 360, 560],
   ['summary', 'view=dashboard&open=find:sketchy:vulnerable-library', 1280, 1100],
-  ['endpoints', 'view=dashboard&tab=endpoints', 1440, 960],
-  ['graphql', 'view=dashboard&tab=graphql', 1440, 960],
-  ['sockets', 'view=dashboard&tab=sockets', 1440, 960],
-  ['history', 'view=dashboard&tab=history', 1440, 960],
-  ['storage', 'view=dashboard&tab=storage', 1440, 960],
+  ['traffic', 'view=dashboard&tab=traffic', 1280, 900],
+  ['graphql', 'view=dashboard&tab=traffic/graphql', 1280, 900],
+  ['messages', 'view=dashboard&tab=traffic/live', 1280, 900],
+  ['storage', 'view=dashboard&tab=storage', 1280, 900],
+  ['changes', 'view=dashboard&tab=changes', 1280, 900],
   ['settings', 'view=options', 1000, 1400],
   // layout checks, not used in the README: written only when named
   ['narrow', 'view=dashboard&open=more:risk', 390, 1000, true],
-  ['drawer', 'view=dashboard&tab=endpoints&click=details.group tr.click', 1440, 960, true],
+  ['requests', 'view=dashboard&tab=traffic/requests', 390, 900, true],
+  ['drawer', 'view=dashboard&tab=traffic&click=.traffic .link:not([aria-expanded])', 1280, 900, true],
 ];
 // Chromium over the DevTools protocol: wait until the page sets document.title = 'READY', then capture.
 if (typeof WebSocket !== 'function') { console.error('Needs a global WebSocket: Node 22+, or Node 20 with --experimental-websocket'); process.exit(1); }
