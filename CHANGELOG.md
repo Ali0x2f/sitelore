@@ -8,6 +8,10 @@
 - Deleting a site now also deletes the AI answers stored about it.
 - Libraries with known vulnerabilities now appear in the site history, as the 0.4.0 notes wrongly said they already did, and so does the moment they are gone.
 - Technologies in container tabs are detected with that container's cookies.
+- Requests are recorded even when a JSON response has a field called `constructor` or `toString`. They were lost before.
+- When saving fails, for example because the disk is full, new activity is kept and saved later, and the popup says so. It was lost before.
+- An import that fails leaves the site as it was. It could delete the old copy before.
+- Technologies that a site stopped using are removed from the list, with their vulnerability warning, after every page they were on has loaded twice without them.
 
 ## 0.4.0 — 2026-12-29
 

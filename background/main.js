@@ -63,7 +63,7 @@ export const handlers = {
     const endpointCount = origin ? await kb.countByIndex('endpoints', 'origin', origin) : 0;
     const findingCount = origin ? await kb.countByIndex('findings', 'origin', origin) : 0;
     const hist = origin ? await history.latestChange(origin) : null;
-    return { origin, enabled, captureAll: (await getSettings()).captureAll, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount, history: hist };
+    return { origin, enabled, captureAll: (await getSettings()).captureAll, live: pipeline.live.get(origin) || null, site, endpointCount, findingCount, history: hist, saveError: pipeline.lastSaveError() };
   },
   /** The Simple view's verdict and top findings, for the popup. */
   async getVerdict({ origin }) {
@@ -98,7 +98,8 @@ export const handlers = {
   refreshStorage: (ctx) => storage.refreshStorage(ctx),
   async importSite({ data }) {
     const target = data?.site?.origin;
-    if (target) { forgetSite(target); await pipeline.flush(); }
+    await pipeline.flush(); // an import that fails leaves the site as it is, newest rows included
+    if (target) forgetSite(target);
     const origin = await kb.importSite(data);
     forgetSite(origin);
     return { origin };

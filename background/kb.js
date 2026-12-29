@@ -154,30 +154,42 @@ export async function addSamples(samples, cap = SAMPLES_PER_ENDPOINT) {
 }
 
 /** Delete every record belonging to a site. */
+
+// every store that holds rows of a site, found by their `origin`
+const ROWS = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage', 'history', 'wsframes'];
+const SITE_STORES = [...ROWS, 'sites', 'chats', 'snapshots', 'meta', 'llmcache'];
+
 export async function wipeSite(origin) {
   const db = await openDB();
-  const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage', 'history', 'wsframes'];
-  const tx = db.transaction([...stores, 'sites', 'chats', 'snapshots', 'meta', 'llmcache'], 'readwrite');
-  // answers cached before 0.5.0 do not say which site they are about, so they all go
-  tx.objectStore('llmcache').openCursor().onsuccess = ({ target: { result: cur } }) => {
-    if (!cur) return;
-    if (!cur.value.origin || cur.value.origin === origin) cur.delete();
+  const tx = db.transaction(SITE_STORES, 'readwrite');
+  const saved = done(tx);
+  wipeIn(tx, origin).catch(() => {}); // a failure ends the transaction, which rejects below
+  return saved;
+}
+
+/** Walk a cursor to its end, handing each row to `remove`. Settles inside the transaction. */
+const sweep = (req, remove) => new Promise((res, rej) => {
+  req.onerror = () => rej(req.error);
+  req.onsuccess = () => {
+    const cur = req.result;
+    if (!cur) { res(); return; }
+    remove(cur);
     cur.continue();
   };
-  for (const s of stores) {
-    const req = tx.objectStore(s).index('origin').openKeyCursor(IDBKeyRange.only(origin));
-    req.onsuccess = () => {
-      const cur = req.result;
-      if (!cur) return;
-      tx.objectStore(s).delete(cur.primaryKey);
-      cur.continue();
-    };
-  }
+});
+
+/** Delete a site within a transaction. Rows may be added to it once this has settled, not before:
+ *  the cursors would delete those too. */
+function wipeIn(tx, origin, { chats = true } = {}) {
   tx.objectStore('sites').delete(origin);
-  tx.objectStore('chats').delete(origin);
+  if (chats) tx.objectStore('chats').delete(origin);
   tx.objectStore('snapshots').delete(origin);
   tx.objectStore('meta').delete(`graphql:${origin}`);
-  return done(tx);
+  return Promise.all([
+    ...ROWS.map((s) => sweep(tx.objectStore(s).index('origin').openKeyCursor(IDBKeyRange.only(origin)), (cur) => tx.objectStore(s).delete(cur.primaryKey))),
+    // answers cached before 0.5.0 do not say which site they are about, so they all go
+    sweep(tx.objectStore('llmcache').openCursor(), (cur) => { if (!cur.value.origin || cur.value.origin === origin) cur.delete(); }),
+  ]);
 }
 
 /** Full export of a site. API keys are never included (they live in storage.local).
@@ -199,7 +211,8 @@ export async function exportSite(origin, { includeStorageValues = false, mask = 
   return redactExport({ format: 'sitelore-kb', version: 4, exportedAt: new Date().toISOString(), storageValuesMasked: !includeStorageValues, site, endpoints, samples, pages, findings, requests, storage, history, wsframes: wsframes.slice(-1000), graphql: graphql || null });
 }
 
-/** Import an export file. It replaces what is stored for that site, so importing twice adds nothing. */
+/** Import an export file. It replaces what is stored for that site, so importing twice adds nothing.
+ *  One transaction: if anything fails, what was stored before is still there. */
 export async function importSite(data) {
   if (data?.format !== 'sitelore-kb') throw new Error('This is not a SiteLore export file');
   const origin = data.site?.origin;
@@ -207,18 +220,26 @@ export async function importSite(data) {
   // every row belongs to the imported site, whatever the file says
   const rows = (list, key) => (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object' && (!key || typeof r[key] === 'string')).map((r) => ({ ...r, origin }));
   const fresh = (list) => rows(list).map(({ id, ...r }) => r);
-  const chat = await get('chats', origin);
-  await wipeSite(origin);
-  await put('sites', { hosts: {}, tech: {}, assets: {}, categories: {}, cookies: [], securityHeaders: {}, usage: {}, requestCount: 0, firstSeen: Date.now(), lastSeen: Date.now(), ...data.site });
-  await putMany('endpoints', rows(data.endpoints, 'id').map((e) => ({ hits: 0, statuses: {}, contentTypes: [], examples: [], sources: [], auth: [], reqHeaderNames: [], pages: [], ...e })));
-  await putMany('samples', fresh(data.samples));
-  await putMany('pages', rows(data.pages, 'url'));
-  await putMany('findings', rows(data.findings, 'id'));
-  await putMany('requests', fresh(data.requests).sort((a, b) => a.ts - b.ts)); // exported newest first; ids must grow with time
-  await putMany('storage', rows(data.storage, 'id'));
-  await putMany('history', fresh(data.history));
-  await putMany('wsframes', fresh(data.wsframes));
-  if (data.graphql?.key) await put('meta', { ...data.graphql, key: `graphql:${origin}`, origin });
-  if (chat) await put('chats', chat);
+  const site = { hosts: {}, tech: {}, assets: {}, categories: {}, cookies: [], securityHeaders: {}, usage: {}, requestCount: 0, firstSeen: Date.now(), lastSeen: Date.now(), ...data.site };
+  const incoming = {
+    sites: [site],
+    endpoints: rows(data.endpoints, 'id').map((e) => ({ hits: 0, statuses: {}, contentTypes: [], examples: [], sources: [], auth: [], reqHeaderNames: [], pages: [], ...e })),
+    samples: fresh(data.samples),
+    pages: rows(data.pages, 'url'),
+    findings: rows(data.findings, 'id'),
+    requests: fresh(data.requests).sort((a, b) => a.ts - b.ts), // exported newest first; ids must grow with time
+    storage: rows(data.storage, 'id'),
+    history: fresh(data.history),
+    wsframes: fresh(data.wsframes),
+    meta: data.graphql?.key ? [{ ...data.graphql, key: `graphql:${origin}`, origin }] : [],
+  };
+  const db = await openDB();
+  const tx = db.transaction(SITE_STORES, 'readwrite');
+  const saved = done(tx);
+  try {
+    await wipeIn(tx, origin, { chats: false });
+    for (const [store, list] of Object.entries(incoming)) for (const row of list) tx.objectStore(store).put(row);
+  } catch (e) { saved.catch(() => {}); try { tx.abort(); } catch { /* it already ended */ } throw e; }
+  await saved;
   return origin;
 }
