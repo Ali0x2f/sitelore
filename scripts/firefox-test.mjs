@@ -160,6 +160,13 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   await sleep(400);
   const sent = await notes();
   ok('and sends one notification that Firefox accepts', sent.filter((n) => n.text).length === 1 && /jQuery 3\.4\.1/.test(sent.find((n) => n.text).text), JSON.stringify(sent));
+  await call('saveSettings', { patch: { vulnRecheck: 3 } });
+  await nav(site, LOCAL + '/late-jquery');
+  await sleep(900);
+  const early = await badge();
+  for (let i = 0; i < 30 && await badge() !== '!'; i++) await sleep(150);
+  ok('a library that loads late is found by the second look', early !== '!' && await badge() === '!');
+  await call('saveSettings', { patch: { vulnRecheck: 5 } });
   await call('muteVulns', { origin: LOCAL, on: true });
   await sleep(300);
   ok('muting the site clears the mark', await badge() !== '!');

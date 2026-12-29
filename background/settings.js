@@ -16,6 +16,7 @@ export const DEFAULTS = {
   vulnBadge: 'low',           // mark the toolbar icon from this severity: low, medium, high, critical, 'never'
   vulnNotify: 'high',         // show a notification from this severity
   vulnRepeat: 'once',         // notify 'once' per site until Firefox restarts, or 'always' (every page load)
+  vulnRecheck: 5,             // seconds until a loaded page is checked once more for late libraries (0 = never)
   vulnMuted: [],              // origins without alerts
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
