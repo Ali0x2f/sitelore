@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-29
 
 ### Changed
 - **A new, plainer look.** System font, thin lines and native controls, light or dark like your system. Colour is only used for problems.
@@ -10,7 +10,7 @@
 - Plain words instead of the fantasy ones, and no more banners across the page.
 
 ### Fixed
-- **Private windows are never recorded.** If you allowed SiteLore in private windows, requests, cookies and pages of a captured site were also saved from there. Vulnerability alerts still work in private windows, in memory only.
+- **Private windows are never recorded.** If you allowed SiteLore in private windows, requests, cookies and pages of a captured site were also saved from there. Vulnerability alerts still work in private windows, in memory only. What earlier versions recorded stays until you delete the site.
 - **Exports mask secrets in web addresses everywhere.** A token in an address could show up unmasked in the evidence of a technology or finding, in the JSON and Markdown exports. Check files you exported with an earlier version before you share them.
 - Deleting a site now also deletes the AI answers stored about it.
 - Libraries with known vulnerabilities now appear in the site history, as the 0.4.0 notes wrongly said they already did, and so does the moment they are gone.
