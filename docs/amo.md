@@ -4,7 +4,7 @@ Everything to paste into the AMO submission form, plus notes for the reviewer.
 
 ## Steps
 
-1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.4.0.zip`.
+1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.5.0.zip`.
 2. Go to https://addons.mozilla.org/developers/addon/submit/distribution and sign in.
 3. Choose **On this site** (listed) and upload the zip.
 4. Source code: SiteLore has **no build step, no bundler, no minification**. Answer **No** to "Do you need to submit source code?" (the package *is* the source). If a reviewer asks, point them to this repository and tag.
@@ -35,6 +35,8 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 >
 > **Plain words first.** The Summary tells you whether anything about a site is worrying, what was found and who else hears about your visit. Every finding opens to its evidence, and every request and address is one tab away.
 >
+> **Quiet by design.** System font, light or dark like your system, and colour only where something is wrong. Private windows are never recorded.
+>
 > **What it maps**
 > • Every request: endpoints grouped into URL templates (/users/{id}), statuses, auth kinds, hosts and third parties
 > • JSON shapes of requests and responses, merged across calls, plus inline page data (__NEXT_DATA__, JSON-LD, state)
@@ -58,7 +60,7 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 
 ## Notes to reviewer
 
-> **No build step.** The package is the source: plain ES modules, no bundler, no minified or obfuscated code. Repository: https://github.com/Ali0x2f/sitelore (tag v0.3.0). Run `npm ci && npm test && npm run e2e` to execute the unit tests and an end-to-end simulation of the background code.
+> **No build step.** The package is the source: plain ES modules, no bundler, no minified or obfuscated code. Repository: https://github.com/Ali0x2f/sitelore (tag v0.5.0). Run `npm ci && npm test && npm run e2e` to execute the unit tests and an end-to-end simulation of the background code.
 >
 > **Permissions**
 > • `webRequest` + `webRequestBlocking`: to observe requests on sites the user switched capture on for, and to keep the last page's response headers per tab in memory (never stored) for the popup's technology glance. `webRequestBlocking` is needed only for `filterResponseData`, which copies response bodies of API-like requests; data is passed through unchanged and website requests are never blocked, redirected or modified. The one header change is on SiteLore's own calls to a local Ollama server (the `Origin` header is removed, because Ollama rejects extension origins).
@@ -73,6 +75,8 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 > **Page interaction.** On captured sites, `content/content.js` reads the page (inline JSON, links, forms, meta tags) without changing it. Two opt-in settings, off by default, hook page APIs with `exportFunction`: "Deep behaviour watch" (`content/watch.js`) counts calls to fingerprinting-related APIs, and "Live messages (WebSocket)" (`content/wscapture.js`) reads WebSocket messages. Both call the original functions unchanged. For vulnerability alerts (on by default, can be limited to captured sites or turned off) the same read-only probe runs once per page load, and once more a few seconds later, in a reduced form: it reads library version globals, script addresses and a few selectors, no page text or HTML, and keeps the result in memory only. The popup runs a one-time read-only probe (`content/techprobe.js`) in the active tab to list its technologies.
 >
 > **Network requests SiteLore makes itself**: the rule files, logos and vulnerability list above; AI providers only if the user configures one and grants the optional `websiteContent` data-collection permission (prompted when saving settings); and user-initiated requests to the inspected site (script scan as part of "Check", opt-in probe, GraphQL introspection/query after a confirm dialog, mutations are never sent).
+>
+> **Private windows:** nothing from them is stored, even on sites the user records. If the user allows SiteLore there, the popup and the vulnerability alerts work from memory only.
 >
 > **Data collection:** `data_collection_permissions.required: ["none"]`, `optional: ["websiteContent"]` (AI only). No telemetry, no developer server.
 >
