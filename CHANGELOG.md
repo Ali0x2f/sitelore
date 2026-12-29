@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-29
+
+### New
+- **Known vulnerabilities on captured sites are now findings.** They appear in the popup's top findings, the Simple view and its one-page summary, the Risk tab, the history, and the Markdown and JSON exports, with the version that fixes them. The Markdown report lists the advisories.
+- **A second look for libraries that load late.** The vulnerability alert checks a page once more, 5 seconds after it has loaded. Settings has the delay, or turns it off.
+
+### Changed
+- Libraries with known vulnerabilities add up to 8 of 100 points to the risk score, so some sites score slightly higher than before.
+
 ## 0.3.0 — 2026-12-26
 
 ### New
