@@ -4,7 +4,7 @@ Everything to paste into the AMO submission form, plus notes for the reviewer.
 
 ## Steps
 
-1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.3.0.zip`.
+1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.4.0.zip`.
 2. Go to https://addons.mozilla.org/developers/addon/submit/distribution and sign in.
 3. Choose **On this site** (listed) and upload the zip.
 4. Source code: SiteLore has **no build step, no bundler, no minification**. Answer **No** to "Do you need to submit source code?" (the package *is* the source). If a reviewer asks, point them to this repository and tag.
