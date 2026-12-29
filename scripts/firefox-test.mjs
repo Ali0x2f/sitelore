@@ -165,9 +165,15 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   ok('muting the site clears the mark', await badge() !== '!');
   await call('muteVulns', { origin: LOCAL, on: false, tabId: siteTabId });
   ok('and unmuting brings it back', await badge() === '!');
+  const jqueryVersion = async (v) => { for (let i = 0; i < 40; i++) { if ((await call('getSite', { origin: LOCAL }))?.tech?.jQuery?.version === v) return true; await sleep(200); } return false; };
+  const libFinding = async () => { await call('detectSketchy', { origin: LOCAL }); return (await call('getFindings', { origin: LOCAL })).find((f) => f.type === 'sketchy:vulnerable-library'); };
+  await jqueryVersion('3.4.1');
+  const lib = await libFinding();
+  ok('on a captured site it becomes a finding', /^jQuery 3\.4\.1: 1 known vulnerability, fixed in 3\.5\.0$/.test(lib?.title), lib?.title || 'none');
   await nav(site, LOCAL + '/new-jquery');
   await sleep(1500);
   ok('an up-to-date version is not marked', await badge() !== '!');
+  ok('and the finding goes away after the update', await jqueryVersion('3.7.1') && !(await libFinding()));
   await call('saveSettings', { patch: { techDbUrl: techUrl } });
   await nav(site, LOCAL + '/');
   await waitFor(site, `document.title === 'DONE'`);

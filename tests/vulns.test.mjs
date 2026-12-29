@@ -1,7 +1,11 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compactVulns, findVulns, parseVersion } from '../lib/vulns.js';
+import { compactVulns, findVulns, parseVersion, vulnFindings } from '../lib/vulns.js';
+import { scoreFindings } from '../lib/sketchy.js';
+import { summarize, summaryMarkdown } from '../lib/summary.js';
+import { markdownReport } from '../lib/report.js';
+import { redactExport } from '../lib/redact.js';
 
 const raw = {
   jquery: { vulnerabilities: [
@@ -57,6 +61,43 @@ test('things that are not versions, and unknown technologies, are never tagged',
 test('only https links are kept, and entries without an upper bound are skipped', () => {
   assert.deepEqual(libs.jquery.map((v) => v.url), ['https://a.example', null, null]);
   assert.deepEqual(Object.values(compactVulns(null)).flat(), []);
+});
+
+const site = { origin: 'https://shop.example', requestCount: 50, hosts: {}, tech: { jQuery: { version: '3.4.1', reported: true, cats: ['JavaScript libraries'] }, 'Next.js': { version: '14.2.5', reported: false, cats: ['JavaScript frameworks'] }, Nginx: { version: '1.0.0' } } };
+const known = Object.fromEntries(Object.entries(site.tech).map(([n, t]) => [`${n} ${t.version}`, at(n, t.version)]).filter(([, v]) => v));
+
+test('each vulnerable library is one finding that says what fixes it', () => {
+  const list = vulnFindings(site.origin, site.tech, known);
+  assert.deepEqual(list.map((f) => [f.severity, f.title]), [['medium', 'jQuery 3.4.1: 1 known vulnerability, fixed in 3.5.1'], ['high', 'Next.js 14.2.5: 1 known vulnerability, fixed in 14.2.25']]);
+  assert.doesNotMatch(list[0].detail, /may be wrong/);
+  assert.match(list[1].detail, /critical.*may be wrong/);
+  assert.equal(new Set(list.map((f) => f.id)).size, 2);
+  assert.deepEqual(vulnFindings(site.origin, site.tech, {}), []);
+});
+
+test('outdated libraries never raise the risk level by themselves', () => {
+  const many = Array.from({ length: 9 }, () => ({ category: 'libraries', severity: 'high' }));
+  assert.deepEqual(scoreFindings(many), { score: 8, level: 'clean', breakdown: { libraries: 8 } });
+});
+
+test('the Simple view and its summary explain vulnerable libraries', () => {
+  const findings = vulnFindings(site.origin, site.tech, known);
+  const s = summarize({ site: { ...site, sketchyScore: scoreFindings(findings) }, endpoints: [{ id: 'e', method: 'GET', template: '/', category: 'api', sources: ['network'], hits: 1 }], findings });
+  assert.equal(s.verdict.level, 'note');
+  assert.equal(s.notable[0].title, 'The site uses 2 libraries with known security problems');
+  const built = s.topics.find((t) => t.id === 'built');
+  assert.match(built.headline, /2 with known security problems$/);
+  assert.equal(built.lines[0].text, 'jQuery 3.4.1 and Next.js 14.2.5');
+  assert.match(summaryMarkdown(s), /- Next\.js 14\.2\.5: 1 known vulnerability, fixed in 14\.2\.25/);
+});
+
+test('exports have a section with the advisories, and masking leaves them readable', () => {
+  const findings = [...vulnFindings(site.origin, site.tech, known), { type: 'robots', severity: 'info', title: 'robots.txt', detail: '' }];
+  const md = markdownReport(redactExport({ site, findings }));
+  assert.match(md, /## Known vulnerabilities[\s\S]*### jQuery 3\.4\.1\n\n1 known, worst: medium\. Fixed in 3\.5\.1\.\n\n- \*\*medium\*\* CVE-2020-11022: XSS \(https:\/\/a\.example\)/);
+  assert.doesNotMatch(md.split('## Findings')[1], /Next\.js/); // not repeated there
+  assert.match(md, /## Findings\n\n- \*\*\[info\] robots\.txt/);
+  assert.doesNotMatch(markdownReport({ site }), /Known vulnerabilities/);
 });
 
 test('the list is downloaded whole, once, and the request does not name what was detected', async () => {
