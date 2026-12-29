@@ -80,7 +80,7 @@ test('outdated libraries never raise the risk level by themselves', () => {
   assert.deepEqual(scoreFindings(many), { score: 8, level: 'clean', breakdown: { libraries: 8 } });
 });
 
-test('the Simple view and its summary explain vulnerable libraries', () => {
+test('the Summary explains vulnerable libraries', () => {
   const findings = vulnFindings(site.origin, site.tech, known);
   const s = summarize({ site: { ...site, sketchyScore: scoreFindings(findings) }, endpoints: [{ id: 'e', method: 'GET', template: '/', category: 'api', sources: ['network'], hits: 1 }], findings });
   assert.equal(s.verdict.level, 'note');

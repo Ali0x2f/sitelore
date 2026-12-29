@@ -1,6 +1,5 @@
 // Settings live in browser.storage.local (never exported with the KB).
 export const DEFAULTS = {
-  uiMode: 'simple',           // dashboard opens in the plain-language view; 'expert' shows every tab
   captureAll: false,          // capture on every site, not only enabled ones
   enabledSites: [],           // origins with capture switched on
   bodyCapBytes: 2 * 1024 * 1024,

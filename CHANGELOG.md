@@ -4,6 +4,7 @@
 
 ### Changed
 - **A new, plainer look.** System font, thin lines and native controls, light or dark like your system. Colour is only used for problems.
+- **One Summary instead of the Simple and Expert views.** It has the verdict, every finding with its evidence, who hears about your visit and what the site is built with. The Overview, Findings and Risk tabs are part of it now. The site list is a menu at the top, and the single checks, import and delete are under *More…*.
 - **A shorter popup.** It shows the verdict, the risk, each problem once with vulnerable libraries first, and one main button. "Built with" is one line that opens into the full list.
 - Plain words instead of the fantasy ones, and no more banners across the page.
 

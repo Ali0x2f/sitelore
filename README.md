@@ -23,27 +23,24 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 
 [Install](#-install-in-30-seconds) · [No AI needed](#-no-ai-no-problem) · [Features](#-features) · [How it works](#-how-it-works) · [AI providers](#-ai-providers) · [Use cases](#-use-cases) · [Roadmap](#-roadmap)
 
-<img src="docs/screenshots/simple.png" alt="SiteLore Simple view: a plain-language verdict, what stands out and who the site shares data with" width="860">
+<img src="docs/screenshots/summary.png" alt="SiteLore Summary: a plain-language verdict, what was found, who hears about your visit and what the site is built with" width="860">
 
 <table>
 <tr>
 <td><img src="docs/screenshots/popup.png" alt="SiteLore popup: verdict, risk, vulnerable libraries and top findings" width="260"></td>
-<td><img src="docs/screenshots/overview.png" alt="SiteLore Expert view: requests, endpoints, technologies and risk" width="560"></td>
+<td><img src="docs/screenshots/endpoints.png" alt="SiteLore endpoints: every address the site talks to, grouped by path" width="560"></td>
 </tr>
 </table>
 
 <sub>Screenshots use a fictional shop (<code>shop.example</code>). Regenerate them with <code>CHROME=/path/to/chrome npm run screenshots</code>.</sub>
 
 <details>
-<summary><b>More screenshots</b>: endpoints, findings, GraphQL, WebSocket messages, change history, storage, risk, settings</summary>
+<summary><b>More screenshots</b>: GraphQL, WebSocket messages, change history, storage, settings</summary>
 
-<img src="docs/screenshots/endpoints.png" alt="Endpoints table" width="860">
-<img src="docs/screenshots/findings.png" alt="Findings grouped by type with explanations" width="860">
 <img src="docs/screenshots/graphql.png" alt="GraphQL schema viewer with operations the site never calls" width="860">
 <img src="docs/screenshots/sockets.png" alt="WebSocket message types and frame log" width="860">
 <img src="docs/screenshots/history.png" alt="Change history timeline" width="860">
 <img src="docs/screenshots/storage.png" alt="Cookies, localStorage and sessionStorage" width="860">
-<img src="docs/screenshots/risk.png" alt="Sketchy behavior report" width="860">
 <img src="docs/screenshots/settings.png" alt="Settings" width="860">
 </details>
 
@@ -53,7 +50,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 
 ## ✨ Why SiteLore?
 
-- 👁️ **Simple or Expert, one click apart.** The *Simple* view answers in plain words: is this site worrying, what stands out, who else hears about your visit. The *Expert* view has every request, endpoint and tool.
+- 👁️ **Plain words first.** The *Summary* answers: is this site worrying, what was found, who else hears about your visit. Every finding opens to its evidence, and every request and endpoint is one tab away.
 - 🔌 **Works without AI.** Everything except the explanations and chat runs locally. Add Ollama, DeepSeek, Gemini, OpenAI or Claude only if you want them.
 - 🗂️ **Every endpoint organized.** A path tree grouped by API area, with hits, status mix, methods, sources, auth and JSON schemas, plus site-wide stats.
 - 🧭 **See the whole site, not just JSON.** Every request is logged and classified: documents, XHR/fetch, GraphQL, websockets, scripts, images, fonts, beacons, trackers and redirects. You get a picture of the site's **architecture, tech stack, hosts and third parties**.
@@ -81,9 +78,9 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 ## 🧑‍💻 Usage
 
 1. **Capture.** Open a site, click the toolbar button, choose **Record and reload** and use the site for a moment.
-2. **Read the summary.** The popup's main button opens the **Simple view**: a verdict, what stands out and short answers about the site. Click any line for what it means and what you can do.
-3. **Run a full check.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
-4. **Go deeper.** Switch to **Expert** for endpoints, requests, GraphQL, sockets, pages, findings, risk, storage and history. The single checks, the prober and AI are under *Tools*. SiteLore remembers which view you prefer.
+2. **Read the summary.** The popup's main button opens the **Summary**: a verdict, what was found and short answers about the site. Click any line for what it means, what you can do and the evidence.
+3. **Check the site.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
+4. **Go deeper.** The other tabs have the endpoints, requests, GraphQL, sockets, pages, storage and history. Single checks, the prober, AI and import are under *More…*.
 5. **Export.** A readable summary, the full Markdown report, a JSON KB, an OpenAPI 3.1 spec or a Postman collection.
 6. **Ask (optional).** With an AI provider set, *AI explain* shows a token estimate first, then describes new or changed endpoints; *Ask AI* answers questions about the site.
 
@@ -200,7 +197,7 @@ SiteLore only injects scripts into sites **you switched capture on for** (regist
 
 ## ⚖️ Responsible use
 
-SiteLore is **passive by default**: it records traffic your own browser already makes. *Full check* and *Scan scripts* fetch public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
+SiteLore is **passive by default**: it records traffic your own browser already makes. *Check* and *Only scan the scripts* fetch public bundles, `robots.txt` and the sitemap. **Probing is off by default** and, when enabled, sends only same-origin, rate-limited `GET` requests, skipping destructive-sounding paths (`logout`, `delete`, `reset`…).
 Only use active features on sites **you own or are explicitly authorised to test** (e.g. within a bug bounty program's scope). You are responsible for how you use this tool.
 
 ## 🏛 Architecture
@@ -218,7 +215,7 @@ background/
   llm/                     ollama · openai_compat (DeepSeek/OpenAI/…) · gemini · anthropic
   kb.js · settings.js      IndexedDB store, settings
 lib/                       pure, unit-tested: classify, template, schema, compact, redact, jsextract, sketchy, report,
-                           summary + findings (the Simple view's verdict and wording)
+                           summary + findings (the Summary's verdict and wording)
 content/content.js         inline JSON, state globals, forms, comments, hidden links, feeds
 content/watch.js           runtime API watcher (fingerprinting, input capture, clipboard, pop-ups…)
 popup/ dashboard/ options/ UI (plain HTML/CSS/JS)
@@ -244,7 +241,7 @@ npm run build   # package as .zip/.xpi
 - [x] OpenAPI 3.1 / Postman export of the reconstructed API
 - [x] WebSocket message capture with message types and shapes
 - [x] GraphQL schema viewer: operations from traffic, introspection, used/unused fields, SDL, query builder
-- [x] Simple view (plain-language summary) and Expert view
+- [x] Plain-language summary with the evidence behind every finding
 - [x] Alerts for JavaScript libraries with known vulnerabilities
 - [ ] Chrome/Edge port (MV3 + DevTools network panel)
 - [ ] Publish on addons.mozilla.org

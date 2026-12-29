@@ -47,7 +47,6 @@ async function load() {
   fill($('synthProvider'), ...opts(settings.llm.synthProvider, ['', 'No, use the same one']));
   for (const [k, v] of Object.entries(providers)) rows[k] = providerRow(k, v, settings.llm.providers[k] || {});
   showProviders();
-  $('uiMode').value = settings.uiMode === 'expert' ? 'expert' : 'simple';
   $('maxTokensPerRun').value = settings.llm.maxTokensPerRun;
   $('batchTokens').value = settings.llm.batchTokens;
   for (const k of CHECKS) $(k).checked = !!settings[k];
@@ -100,7 +99,6 @@ $('save').onclick = async () => {
       ...Object.fromEntries(CHECKS.map((k) => [k, $(k).checked])),
       ...Object.fromEntries(SELECTS.map((k) => [k, $(k).value])),
       vulnRecheck: Number($('vulnRecheck').value),
-      uiMode: $('uiMode').value,
       techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
       bodyCapBytes: num('bodyCapKB', 16, 2048) * 1024,
       probeDelayMs: num('probeDelayMs', 200, 800),

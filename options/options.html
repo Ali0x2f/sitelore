@@ -12,15 +12,13 @@
     <h1>SiteLore settings</h1>
 
     <section class="card">
-      <h2>Basics</h2>
-      <label>Dashboard opens in
-        <select id="uiMode"><option value="simple">Simple view: the findings in plain words</option><option value="expert">Expert view: every request, endpoint and tool</option></select></label>
+      <h2>Recording</h2>
       <label class="check"><input type="checkbox" id="captureAll"><span>Record every site I visit<small>Off: only sites you switch on in the popup are recorded. Recommended.</small></span></label>
       <div class="field">Sites being recorded<div id="sitesBox" class="sitelist"></div></div>
     </section>
 
     <section class="card">
-      <h2>What to record</h2>
+      <h2>What to look for</h2>
       <label class="check"><input type="checkbox" id="techDetect"><span>Identify technologies<small>Compares the site with the open-source <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> rules (GPL-3.0). The rules are downloaded from GitHub, about 3.5 MB, and refreshed weekly, plus one set of common logos, about 1 MB, and a daily list of known vulnerabilities from <a href="https://github.com/RetireJS/retire.js" target="_blank" rel="noopener">Retire.js</a>, about 0.7 MB. Nothing about you or the sites is sent.</small></span></label>
       <label class="check"><input type="checkbox" id="techLogosAll"><span>Logos of less common technologies<small>Downloads each one from GitHub the first time it is found, so GitHub can see which technology it was, but not on which site. Off: they show a letter instead.</small></span></label>
       <label class="check"><input type="checkbox" id="wsCapture"><span>Live messages (WebSocket)<small>Chat, live prices, notifications. Runs a read-only script inside recorded pages. Reload open tabs after switching it on.</small></span></label>
@@ -67,7 +65,7 @@
 
     <details class="card" id="advanced">
       <summary><h2>Advanced</h2></summary>
-      <label class="check"><input type="checkbox" id="activeProbing"><span>Allow probing<small>Adds a tool to the Expert view that sends GET requests to addresses found in a site’s code. Only use it on sites you own or are authorised to test.</small></span></label>
+      <label class="check"><input type="checkbox" id="activeProbing"><span>Allow probing<small>Adds “Try addresses never used” to the dashboard’s More menu. It sends GET requests to addresses found in a site’s code. Only use it on sites you own or are authorised to test.</small></span></label>
       <div class="row">
         <label>Pause between probes (ms) <input type="number" id="probeDelayMs" min="200" step="100"></label>
         <label>Largest response to keep (KB) <input type="number" id="bodyCapKB" min="16" step="16"></label>
