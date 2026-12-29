@@ -2,29 +2,28 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>SiteLore · settings</title>
+  <title>SiteLore settings</title>
   <link rel="icon" href="../icons/icon.svg">
   <link rel="stylesheet" href="../ui/theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <div class="wrap">
-    <h1><img src="../icons/icon.svg" alt=""> <span class="lore-title">SiteLore</span> <span class="muted sub">Settings</span></h1>
-    <div class="ornament"><i></i></div>
+    <h1>SiteLore settings</h1>
 
     <section class="card">
       <h2>Basics</h2>
       <label>Dashboard opens in
         <select id="uiMode"><option value="simple">Simple view: the findings in plain words</option><option value="expert">Expert view: every request, endpoint and tool</option></select></label>
-      <label class="check"><input type="checkbox" id="captureAll"><span>Capture every site I visit<small>Off: only sites you switch on in the popup are recorded. Recommended.</small></span></label>
-      <div class="field">Sites being captured<div id="sitesBox" class="sitelist"></div></div>
+      <label class="check"><input type="checkbox" id="captureAll"><span>Record every site I visit<small>Off: only sites you switch on in the popup are recorded. Recommended.</small></span></label>
+      <div class="field">Sites being recorded<div id="sitesBox" class="sitelist"></div></div>
     </section>
 
     <section class="card">
       <h2>What to record</h2>
       <label class="check"><input type="checkbox" id="techDetect"><span>Identify technologies<small>Compares the site with the open-source <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> rules (GPL-3.0). The rules are downloaded from GitHub, about 3.5 MB, and refreshed weekly, plus one set of common logos, about 1 MB, and a daily list of known vulnerabilities from <a href="https://github.com/RetireJS/retire.js" target="_blank" rel="noopener">Retire.js</a>, about 0.7 MB. Nothing about you or the sites is sent.</small></span></label>
       <label class="check"><input type="checkbox" id="techLogosAll"><span>Logos of less common technologies<small>Downloads each one from GitHub the first time it is found, so GitHub can see which technology it was, but not on which site. Off: they show a letter instead.</small></span></label>
-      <label class="check"><input type="checkbox" id="wsCapture"><span>Live messages (WebSocket)<small>Chat, live prices, notifications. Runs a read-only script inside captured pages. Reload open tabs after switching it on.</small></span></label>
+      <label class="check"><input type="checkbox" id="wsCapture"><span>Live messages (WebSocket)<small>Chat, live prices, notifications. Runs a read-only script inside recorded pages. Reload open tabs after switching it on.</small></span></label>
       <label class="check"><input type="checkbox" id="deepWatch"><span>Deep behaviour watch<small>Also catches fingerprinting through canvas, WebGL and audio, clipboard tricks and pop-ups. Some bot protection notices it, so a few sites may ask for a challenge or break.</small></span></label>
       <label class="check"><input type="checkbox" id="storeThirdPartyBodies"><span>Responses from other companies’ servers<small>Uses more space. Off: only their addresses and sizes are kept.</small></span></label>
     </section>
@@ -33,7 +32,7 @@
       <h2>Vulnerability alerts</h2>
       <p class="muted">Looks for JavaScript libraries with known vulnerabilities as soon as a page has loaded. Runs on this device; nothing about the page is stored or sent. Needs "Identify technologies". Changes apply from the next page load.</p>
       <div class="row">
-        <label>Check<select id="vulnCheck"><option value="all">Every site I visit</option><option value="captured">Only sites I capture</option><option value="off">Never by itself, only in the popup</option></select></label>
+        <label>Check<select id="vulnCheck"><option value="all">Every site I visit</option><option value="captured">Only sites I record</option><option value="off">Never by itself, only in the popup</option></select></label>
         <label>Mark the toolbar icon<select id="vulnBadge"><option value="low">Any severity</option><option value="medium">Medium or worse</option><option value="high">High or critical</option><option value="critical">Critical only</option><option value="never">Never</option></select></label>
         <label>Show a notification<select id="vulnNotify"><option value="low">Any severity</option><option value="medium">Medium or worse</option><option value="high">High or critical</option><option value="critical">Critical only</option><option value="never">Never</option></select></label>
         <label>Repeat the notification<select id="vulnRepeat"><option value="once">Once per site, until Firefox restarts</option><option value="always">On every page load</option></select></label>
@@ -51,7 +50,7 @@
 
     <section class="card">
       <h2>AI <span class="muted">(optional)</span></h2>
-      <p class="offline-note"><b>● SiteLore works fully without AI.</b> A provider only adds plain-English notes on endpoints and the chat.</p>
+      <p class="offline-note"><b>SiteLore works fully without AI.</b> A provider only adds plain-English notes on endpoints and the chat.</p>
       <label>Provider<select id="bulkProvider"></select></label>
       <div id="aiMore">
         <p class="muted">API keys are stored only in this browser and never exported. SiteLore sends short descriptions of the site’s data, not raw traffic.</p>
@@ -76,6 +75,8 @@
       <label>Technology rules location (raw <code>src</code> folder of the repository or a fork) <input id="techDbUrl" spellcheck="false"></label>
       <p><button id="techUpdate">Update rules now</button> <span id="techStatus" class="muted" role="status"></span></p>
     </details>
+
+    <p class="card muted">SiteLore is open source: <a href="https://github.com/Ali0x2f/sitelore" target="_blank" rel="noopener">code and help on GitHub</a>.</p>
 
     <div class="savebar"><button class="primary" id="save" disabled>Save settings</button> <span id="saved" class="muted" role="status"></span></div>
   </div>

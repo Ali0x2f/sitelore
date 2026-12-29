@@ -64,7 +64,7 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 > • `webRequest` + `webRequestBlocking`: to observe requests on sites the user switched capture on for, and to keep the last page's response headers per tab in memory (never stored) for the popup's technology glance. `webRequestBlocking` is needed only for `filterResponseData`, which copies response bodies of API-like requests; data is passed through unchanged and website requests are never blocked, redirected or modified. The one header change is on SiteLore's own calls to a local Ollama server (the `Origin` header is removed, because Ollama rejects extension origins).
 > • `<all_urls>`: the user picks which sites to capture from the popup (off for every site by default); host access is needed for webRequest and for content scripts on those sites. Content scripts are registered dynamically only for captured sites (`browser.contentScripts.register`); the vulnerability check described below runs on every site unless the user limits it.
 > • `cookies`: lists the captured site's cookies for the storage analysis (values stay local).
-> • `tabs`: current tab URL for the popup, and the "Capture & reload" button.
+> • `tabs`: current tab URL for the popup, and the "Record and reload" button.
 > • `notifications`: tells the user when a page runs a library version with known vulnerabilities (configurable, can be turned off).
 > • `storage`, `unlimitedStorage`: the local knowledge base (IndexedDB) can grow large on busy sites.
 >
@@ -76,4 +76,4 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 >
 > **Data collection:** `data_collection_permissions.required: ["none"]`, `optional: ["websiteContent"]` (AI only). No telemetry, no developer server.
 >
-> **To test:** open any site → SiteLore popup → "Capture & reload" → browse → "Open the summary" for the dashboard, then "Full check"; switch between Simple and Expert at the top right. The popup's "Built with" section works on any page without capture.
+> **To test:** open any site → SiteLore popup → "Record and reload" → browse → open the popup again and click its main button for the dashboard, then "Full check"; switch between Simple and Expert at the top right. The popup's "Built with" section works on any page without capture.

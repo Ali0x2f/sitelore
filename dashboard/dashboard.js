@@ -1,4 +1,4 @@
-import { send, h, timeAgo, loreBanner, fill } from '../ui/api.js';
+import { send, h, timeAgo, fill } from '../ui/api.js';
 import { logo } from '../ui/logo.js';
 import { loadVulns, vulnTag, vulnDetails } from '../ui/vuln.js';
 import { groupKey } from '../lib/compact.js';
@@ -85,7 +85,7 @@ function renderSites() {
     h('a', { href: routeOf(s.origin, state.mode === 'expert' ? state.tab : null), class: s.origin === state.origin ? 'on' : '', 'aria-current': s.origin === state.origin ? 'page' : null },
       s.origin.replace(/^https?:\/\//, ''),
       h('small', {}, `${(s.requestCount || 0).toLocaleString()} requests · ${timeAgo(s.lastSeen)}${s.analyzed ? ' · AI' : ''}`))));
-  if (!list.length) $('sites').append(h('div', { class: 'muted' }, state.sites.length ? 'No site matches.' : 'No sites yet. Open a website, click the SiteLore button in the toolbar and choose Capture & reload.'));
+  if (!list.length) $('sites').append(h('div', { class: 'muted' }, state.sites.length ? 'No site matches.' : 'No sites yet. Open a website, click the SiteLore button in the toolbar and choose Record and reload.'));
 }
 
 async function selectSite(origin) {
@@ -116,7 +116,7 @@ async function refresh({ render = true } = {}) {
 
 function renderHeader(findings = []) {
   const { site, origin } = state;
-  document.title = origin ? `${origin.replace(/^https?:\/\//, '')} · SiteLore` : 'SiteLore · the lore of the web';
+  document.title = origin ? `${origin.replace(/^https?:\/\//, '')} · SiteLore` : 'SiteLore';
   $('siteTitle').textContent = origin ? origin.replace(/^https?:\/\//, '') : 'Pick a site';
   $('siteTitle').title = origin || '';
   $('siteMeta').textContent = !origin ? '' : site ? `${(site.requestCount || 0).toLocaleString()} requests · ${state.endpoints.length} endpoints · last seen ${timeAgo(site.lastSeen)}` : 'Nothing captured yet';
@@ -139,11 +139,10 @@ function renderHeader(findings = []) {
 }
 
 function emptyState() {
-  if (state.sites.length && !state.origin) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Pick a site'), h('p', {}, 'Choose one of your captured sites on the left.'));
-  return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Seek the lore'),
-    h('ol', { class: 'steps' }, h('li', {}, 'Open the website you are curious about.'), h('li', {}, 'Click the SiteLore button in the toolbar, then ', h('b', {}, 'Capture & reload'), '.'), h('li', {}, 'Use the site for a moment. The summary appears here.')),
-    h('div', { class: 'ornament' }, h('i')),
-    h('p', { class: 'offline-note' }, h('b', {}, '● No AI needed. '), 'Capture, classification, the endpoint map, stats, the hidden finder, the sketchy detector and exports all run locally in your browser. AI is an optional layer that adds explanations.'));
+  if (state.sites.length && !state.origin) return h('div', { class: 'empty' }, h('h2', {}, 'Pick a site'), h('p', {}, 'Choose one of your captured sites on the left.'));
+  return h('div', { class: 'empty' }, h('h2', {}, 'Record your first site'),
+    h('ol', { class: 'steps' }, h('li', {}, 'Open the website you are curious about.'), h('li', {}, 'Click the SiteLore button in the toolbar, then ', h('b', {}, 'Record and reload'), '.'), h('li', {}, 'Use the site for a moment. The summary appears here.')),
+    h('p', { class: 'offline-note' }, h('b', {}, 'No AI needed. '), 'Capture, classification, the endpoint map, stats, the hidden finder, the behaviour check and exports all run locally in your browser. AI is an optional layer that adds explanations.'));
 }
 
 // ---------------------------------------------------------------- views
@@ -183,8 +182,8 @@ const views = {
         sum.auth ? h('p', {}, h('b', {}, 'Auth: '), sum.auth) : null,
         sum.features?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Feature'), h('th', {}, 'Endpoints')),
           ...sum.features.map((f) => h('tr', {}, h('td', {}, f.name), h('td', { class: 'url' }, (f.endpoints || []).join('\n'))))) : null)
-        : h('div', { class: 'card wide local-banner' }, h('span', { class: 'lore-title', style: 'font-size:15px' }, 'Local lore'),
-            h('span', {}, h('b', {}, '● Built 100% locally, no AI used. '), 'Everything on this page comes from your own traffic and local analysis. ',
+        : h('div', { class: 'card wide local-banner' }, 
+            h('span', {}, h('b', {}, 'Built on this device, without AI. '), 'Everything on this page comes from your own traffic and local analysis. ',
               state.aiOn ? 'Click AI explain to add plain-English explanations (only new or changed endpoints are sent, as compact sketches).' : 'AI is off. That is fine: it only adds explanations, and you can enable it in settings.')),
       h('div', { class: 'card wide' }, h('h3', {}, 'Request mix'),
         h('div', { class: 'bar' }, ...cats.map(([c, n]) => h('i', { style: `width:${(n / total) * 100}%;background:${COLORS[c] || '#888'}`, title: `${c}: ${n}` }))),
@@ -275,7 +274,7 @@ const views = {
 
   async findings() {
     const all = (await load('getFindings')).filter((f) => f.source !== 'sketchy');
-    if (!all.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'Nothing unveiled yet'), h('p', {}, 'A full check scans the site’s scripts and looks for hidden content. It runs on this device, without AI.'),
+    if (!all.length) return h('div', { class: 'empty' }, h('h2', {}, 'No findings yet'), h('p', {}, 'A full check scans the site’s scripts and looks for hidden content. It runs on this device, without AI.'),
       h('button', { class: 'primary', disabled: !state.site, onclick: (e) => runAction(e.currentTarget, 'fullCheck') }, 'Full check'));
     const q = state.fndFilter.toLowerCase();
     const list = all.filter((f) => (state.fndSev === 'all' || f.severity === state.fndSev) && (!q || `${f.title} ${f.detail} ${f.evidence} ${findingInfo(f.type).name}`.toLowerCase().includes(q)));
@@ -345,8 +344,8 @@ const views = {
         h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(reload, 1500)) }, 'Refresh'),
         h('span', { class: 'muted' }, `${list.length} entries`)),
       entries.length ? h('table', {}, h('tr', {}, ...['area', 'name', 'domain / scope', 'kind', 'flags', 'expires / size', 'value'].map((t) => h('th', {}, t))), ...list.map(row))
-        : h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No storage yet'), h('p', {}, 'With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
-      h('p', { class: 'offline-note', style: 'margin-top:12px' }, h('b', {}, '● Values stay on this machine. '), 'They are masked on screen until you click show, masked in exports unless you allow it in settings, and never sent to an AI (only key names and kinds are).'));
+        : h('div', { class: 'empty' }, h('h2', {}, 'No storage yet'), h('p', {}, 'With capture on, reload the page. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
+      h('p', { class: 'offline-note', style: 'margin-top:12px' }, h('b', {}, 'Values stay on this machine. '), 'They are masked on screen until you click show, masked in exports unless you allow it in settings, and never sent to an AI (only key names and kinds are).'));
   },
 
   async sketchy() {
@@ -354,7 +353,7 @@ const views = {
     const deepNote = settings.deepWatch ? null : h('p', { class: 'offline-note', style: 'margin-bottom:12px' }, h('b', {}, '● Deep runtime watch is off. '),
       'Network, DOM, cookie and code checks still run. Turn it on in settings to also catch canvas/WebGL/audio fingerprinting, clipboard tricks and pop-ups (it hooks page APIs, which a few anti-bot systems notice).');
     const recheck = h('button', { class: 'primary', disabled: !state.site, onclick: (e) => runAction(e.currentTarget, 'detectSketchy') }, 'Re-check now');
-    if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No omens read yet'),
+    if (!score) return h('div', {}, deepNote, h('div', { class: 'empty' }, h('h2', {}, 'Not checked yet'),
       h('p', {}, 'Watches what the site does in your browser: fingerprinting (canvas, WebGL, audio, fonts, navigator probing), session replay and keystroke listeners, third-party scripts reading password/email fields, personal data sent to third parties, local-network probing, crypto-mining, hidden autofill traps, pop-ups without a click, back-button hijacking, clipboard tricks and obfuscated or anti-debugging code.'),
       h('p', {}, 'It runs automatically while capture is on. Reload the page so the watcher starts before the site\'s scripts.'), recheck));
     const sevOrder = { high: 0, medium: 1, low: 2, info: 3 };
@@ -368,7 +367,7 @@ const views = {
           h('div', { class: 'muted', style: 'text-align:center' }, `checked ${timeAgo(score.ts)} · ${signals.net} network + ${signals.rt} runtime signals`)),
         h('div', { class: 'card', style: 'grid-column: span 2' }, h('h3', {}, 'Breakdown'),
           ...Object.entries(CATEGORIES).map(([k, label]) => h('div', { class: 'brk' }, h('span', {}, label),
-            h('div', { class: 'bar' }, h('i', { style: `width:${((score.breakdown[k] || 0) / 45) * 100}%;background:${(score.breakdown[k] || 0) >= 25 ? 'var(--bad)' : (score.breakdown[k] || 0) >= 10 ? 'var(--warn)' : 'var(--ok)'}` })),
+            h('div', { class: 'bar' }, h('i', { style: `width:${((score.breakdown[k] || 0) / 45) * 100}%;background:${(score.breakdown[k] || 0) >= 25 ? 'var(--bad)' : (score.breakdown[k] || 0) >= 10 ? 'var(--warn)' : 'var(--control)'}` })),
             h('b', {}, score.breakdown[k] || 0))),
           h('div', { style: 'margin-top:10px' }, recheck))),
       ...Object.entries(CATEGORIES).filter(([k]) => byCat[k]).map(([k, label]) => h('div', { class: 'card', style: 'margin-top:12px' },
@@ -382,7 +381,7 @@ const views = {
   async history() {
     const revs = await load('getHistory');
     const checkBtn = h('button', { onclick: (e) => runAction(e.currentTarget, 'checkpoint') }, 'Checkpoint now');
-    if (!revs.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No history yet'),
+    if (!revs.length) return h('div', { class: 'empty' }, h('h2', {}, 'No history yet'),
       h('p', {}, 'SiteLore snapshots this site once it goes quiet (45 s without new traffic, at most every 10 minutes) and compares each snapshot with the previous one. The first snapshot is the baseline; later ones list what changed.'), checkBtn);
     const all = revs.flatMap((r) => r.baseline ? [] : r.changes);
     const nChange = all.filter((c) => c.type === 'change').length;
@@ -423,7 +422,7 @@ const views = {
     const g = await load('getGraphql');
     const G = state.gql;
     if (!g.endpoints.length && !g.schema) {
-      return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No GraphQL seen yet'),
+      return h('div', { class: 'empty' }, h('h2', {}, 'No GraphQL seen yet'),
         h('p', {}, 'When the site talks to a GraphQL API, its operations show up here: names, variables and the fields each one reads. SiteLore rebuilds the part of the schema the site uses from that traffic, and can ask the server for its full schema (introspection) when you click.'));
     }
     const firstParty = g.endpoints.filter((e) => e.firstParty);
@@ -443,7 +442,7 @@ const views = {
     const fetchBtn = h('button', { class: g.introspection?.ok ? '' : 'primary', disabled: !G.url, onclick: async (e) => {
       if (!confirm(`Send one introspection query to ${G.url}?\nIt asks the server for its full schema, with your cookies for that site. Only do this on sites you own or are allowed to test.`)) return;
       const btn = e.currentTarget; btn.disabled = true;
-      try { const r = await send('gqlIntrospect', { origin: state.origin, url: G.url, headers: G.headers }); showProgress(1, 1, r.message); if (r.ok) loreBanner('SCHEMA REVEALED', r.message); }
+      try { const r = await send('gqlIntrospect', { origin: state.origin, url: G.url, headers: G.headers }); showProgress(1, 1, r.message); }
       catch (err) { showProgress(1, 1, '⚠ ' + err.message); }
       btn.disabled = false; reload();
     } }, g.introspection?.ok ? 'Fetch schema again' : 'Fetch full schema (introspection)');
@@ -546,7 +545,7 @@ const views = {
       renderView();
     } }, 'Turn on WebSocket capture');
     const explain = h('p', { class: 'muted' }, 'Firefox lets extensions see only the WebSocket handshake, not the messages. WebSocket capture hooks WebSocket.prototype in captured pages (send, onmessage, addEventListener) and adds a read-only listener to each socket. It never changes or delays messages. It is off by default because it runs inside the page. Sockets opened inside web workers can’t be seen.');
-    if (!socks.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No sockets yet'), explain, settings.wsCapture ? h('p', {}, 'Capture is on. Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
+    if (!socks.length) return h('div', { class: 'empty' }, h('h2', {}, 'No sockets yet'), explain, settings.wsCapture ? h('p', {}, 'Capture is on. Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
     const sel = socks.find((e) => e.id === state.wsSel) || socks[0];
     state.wsSel = sel.id;
     const w = sel.ws;
@@ -589,7 +588,7 @@ const views = {
 
   async pages() {
     const pages = await load('getPages');
-    if (!pages.length) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'No pages yet'), h('p', {}, 'Pages are recorded when you browse with capture on.'));
+    if (!pages.length) return h('div', { class: 'empty' }, h('h2', {}, 'No pages yet'), h('p', {}, 'Pages are recorded when you browse with capture on.'));
     return h('div', {}, ...pages.sort((a, b) => b.ts - a.ts).map((p) => h('details', { class: 'card', style: 'margin-bottom:8px', 'data-k': `page:${p.url}` },
       h('summary', {}, h('b', {}, p.title || '(untitled)'), ' ', h('span', { class: 'mono muted' }, p.url)),
       h('dl', { class: 'kv' },
@@ -603,7 +602,7 @@ const views = {
   },
 
   async ask() {
-    if (!state.aiOn) return h('div', { class: 'empty' }, h('span', { class: 'lore-title' }, 'The oracle sleeps'),
+    if (!state.aiOn) return h('div', { class: 'empty' }, h('h2', {}, 'AI is off'),
       h('p', {}, 'Chatting with the knowledge base is the one feature that needs an AI model. Everything else in SiteLore works without one.'),
       h('button', { class: 'primary', onclick: () => browser.runtime.openOptionsPage() }, 'Enable AI in settings'));
     const chat = (await send('getChat', { origin: state.origin }).catch(() => null)) || { messages: [] };
@@ -849,8 +848,6 @@ async function runAction(btn, type, extra = {}) {
     const r = await send(type, { origin, ...extra });
     if (origin !== state.origin) return undefined;
     showProgress(1, 1, r?.message || 'Done');
-    const titles = { fullCheck: 'LORE UNCOVERED', scanJS: 'PATHS REVEALED', findHidden: 'SECRETS UNVEILED', analyze: 'LORE ACQUIRED', probe: 'ECHOES RETURNED', detectSketchy: 'OMENS READ', checkpoint: 'CHRONICLE UPDATED', detectTech: 'ARTS IDENTIFIED' };
-    if (titles[type]) loreBanner(titles[type], r?.message || '');
     await refresh();
     return r;
   } catch (e) {

@@ -27,7 +27,7 @@ and surfaces what the page **doesn't show you**: unused fields, undocumented rou
 
 <table>
 <tr>
-<td><img src="docs/screenshots/popup.png" alt="SiteLore popup: verdict, top findings and technologies at a glance" width="260"></td>
+<td><img src="docs/screenshots/popup.png" alt="SiteLore popup: verdict, risk, vulnerable libraries and top findings" width="260"></td>
 <td><img src="docs/screenshots/overview.png" alt="SiteLore Expert view: requests, endpoints, technologies and risk" width="560"></td>
 </tr>
 </table>
@@ -74,14 +74,14 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 
 1. Open **`about:debugging#/runtime/this-firefox`** in Firefox.
 2. Click **Load Temporary Add-on…** and pick `sitelore/manifest.json`.
-3. Pin the SiteLore button and open any site. The popup shows **what the site is built with** right away; click **Capture & reload** to start recording it.
+3. Pin the SiteLore button and open any site. The popup shows **what the site is built with** right away; click **Record and reload** to start recording it.
 
 > Prefer the CLI? `npx web-ext run` from the repo folder starts a fresh Firefox with SiteLore loaded.
 
 ## 🧑‍💻 Usage
 
-1. **Capture.** Open a site, click the toolbar button, choose **Capture & reload** and use the site for a moment.
-2. **Read the summary.** *Open the summary* shows the **Simple view**: a verdict, what stands out and short answers about the site. Click any line for what it means and what you can do.
+1. **Capture.** Open a site, click the toolbar button, choose **Record and reload** and use the site for a moment.
+2. **Read the summary.** The popup's main button opens the **Simple view**: a verdict, what stands out and short answers about the site. Click any line for what it means and what you can do.
 3. **Run a full check.** One button scans the site's scripts, `robots.txt` and sitemap, looks for hidden content, identifies technologies and re-checks the risk. No AI.
 4. **Go deeper.** Switch to **Expert** for endpoints, requests, GraphQL, sockets, pages, findings, risk, storage and history. The single checks, the prober and AI are under *Tools*. SiteLore remembers which view you prefer.
 5. **Export.** A readable summary, the full Markdown report, a JSON KB, an OpenAPI 3.1 spec or a Postman collection.
@@ -109,7 +109,7 @@ Requires **Firefox 140 or later** (desktop; 142+ on Android).
 | 🛡️ | **Sketchy-behavior detector** | Fingerprinting, session replay, keystroke listeners, PII sent to third parties, local-network probing, miners, autofill traps, clipboard and back-button tricks, obfuscated code, plus a 0–100 score |
 | 🧠 | **AI analysis** | Purpose, UI feature, entities, sensitive fields and hidden fields per endpoint, plus a site summary, feature map and leads |
 | 💬 | **Ask the KB** | Chat with the knowledge base: *"Is there an admin API?"*, *"Which endpoint leaks emails?"*, *"Where are the feeds?"* |
-| 🖥️ | **Clean dark UI** | A dark dashboard with restrained gold, dark-fantasy accents, an endpoint path tree, stats strips and fast filters |
+| 🖥️ | **Plain, quiet UI** | System font, light or dark like your system, and colour only where something is wrong |
 | 📝 | **Plain-language summary** | A verdict, the findings ranked by importance with what they mean and what you can do, and short answers about sharing, storage, hidden content, data, technologies and changes. Built locally from rules, no AI |
 | 📤 | **Export** | A one-page **summary**, the full KB as JSON (import it on another machine), a shareable **Markdown report**, an **OpenAPI 3.1 spec** or a **Postman collection** of the API SiteLore reconstructed |
 

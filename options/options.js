@@ -20,9 +20,9 @@ function providerRow(name, info, cfg) {
       status.className = 'status muted'; status.textContent = 'Testing…';
       try {
         const r = await send('testProvider', { name, cfg: readRow(row) });
-        status.className = 'status ' + (r.ok ? 'ok' : 'bad');
-        status.textContent = r.ok ? `✓ Connected (${r.usage.in}+${r.usage.out} tokens)` : '✗ Unexpected reply';
-      } catch (e) { status.className = 'status bad'; status.textContent = '✗ ' + e.message; }
+        status.className = 'status ' + (r.ok ? '' : 'bad');
+        status.textContent = r.ok ? `Connected (${r.usage.in}+${r.usage.out} tokens)` : 'Unexpected reply';
+      } catch (e) { status.className = 'status bad'; status.textContent = '⚠ ' + e.message; }
     } }, 'Test'),
     status);
   return row;
@@ -73,12 +73,12 @@ $('synthProvider').addEventListener('change', showProviders);
 
 function showSites(list) {
   fill($('sitesBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
-    h('button', { class: 'x', title: `Stop capturing ${o}`, 'aria-label': `Stop capturing ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); } }, '✕'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
+    h('button', { class: 'link', 'aria-label': `Stop recording ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); } }, 'Stop recording'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
 }
 
 function showMuted(list) {
   fill($('mutedBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
-    h('button', { class: 'x', title: `Turn alerts on for ${o}`, 'aria-label': `Turn alerts on for ${o}`, onclick: async () => { await send('muteVulns', { origin: o, on: false }); showMuted((await send('getSettings')).vulnMuted); } }, '✕'))) : [h('span', { class: 'muted' }, 'None. Mute a site from the toolbar popup.')]));
+    h('button', { class: 'link', 'aria-label': `Turn alerts on for ${o}`, onclick: async () => { await send('muteVulns', { origin: o, on: false }); showMuted((await send('getSettings')).vulnMuted); } }, 'Unmute'))) : [h('span', { class: 'muted' }, 'None. Mute a site from the toolbar popup.')]));
 }
 
 // ---- unsaved changes are visible, and leaving asks first
@@ -113,22 +113,22 @@ $('save').onclick = async () => {
       },
     } });
     setDirty(false);
-    $('saved').textContent = consent ? '✓ Saved' : '✓ Saved. AI stays off because sharing website content was declined.';
+    $('saved').textContent = consent ? 'Saved' : 'Saved. AI stays off because sharing website content was declined.';
   } catch (e) { $('saved').textContent = '⚠ Not saved: ' + e.message; }
 };
 async function techStatus() {
   const s = await send('techDbStatus').catch((e) => ({ error: e.message }));
-  $('techStatus').textContent = s.error ? `✗ ${s.error}` : s.downloading ? 'Downloading rules…'
-    : s.count ? `✓ ${s.count.toLocaleString()} technologies · updated ${new Date(s.fetchedAt).toLocaleString()}` : s.enabled ? 'Rules not downloaded yet' : 'Off';
+  $('techStatus').textContent = s.error ? `⚠ ${s.error}` : s.downloading ? 'Downloading rules…'
+    : s.count ? `${s.count.toLocaleString()} technologies · updated ${new Date(s.fetchedAt).toLocaleString()}` : s.enabled ? 'Rules not downloaded yet' : 'Off';
   if (s.downloading) setTimeout(techStatus, 1500);
 }
 $('techUpdate').onclick = async (e) => {
   e.target.disabled = true;
   $('techStatus').textContent = 'Downloading rules…';
-  try { await send('updateTechDb'); } catch (err) { $('techStatus').textContent = '✗ ' + err.message; e.target.disabled = false; return; }
+  try { await send('updateTechDb'); } catch (err) { $('techStatus').textContent = '⚠ ' + err.message; e.target.disabled = false; return; }
   e.target.disabled = false;
   techStatus();
 };
-$('clearCache').onclick = async () => { await send('clearLLMCache'); $('saved').textContent = '✓ AI cache cleared'; };
+$('clearCache').onclick = async () => { await send('clearLLMCache'); $('saved').textContent = 'AI cache cleared'; };
 
 load();

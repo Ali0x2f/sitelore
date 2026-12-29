@@ -70,7 +70,7 @@ export const handlers = {
     if (!(await pipeline.hasSite(origin))) return null;
     const [site, endpoints, findings] = [await pipeline.getSite(origin), await pipeline.allEndpoints(origin), await kb.byIndex('findings', 'origin', origin)];
     const { verdict, notable, needsCheck, lastCheck } = summarize({ site, endpoints, findings });
-    return { verdict, needsCheck, lastCheck, total: notable.length, top: notable.slice(0, 3).map(({ title, severity, label }) => ({ title, severity, label })) };
+    return { verdict, needsCheck, lastCheck, total: notable.length, top: notable.slice(0, 4).map(({ type, title, severity }) => ({ type, title, severity })) };
   },
   async toggleCapture({ origin, on }) {
     await setEnabled(origin, on);
@@ -203,7 +203,7 @@ async function updateBadge() {
   const origin = tab?.url ? originOf(tab.url) : null;
   const l = origin && pipeline.live.get(origin);
   const on = origin && !tab.incognito && (await isEnabled(origin));
-  browser.browserAction.setBadgeBackgroundColor({ color: on ? '#7c3aed' : '#6b7280' });
+  browser.browserAction.setBadgeBackgroundColor({ color: '#5c5c5c' });
   browser.browserAction.setBadgeText({ text: on ? String(l?.endpoints ?? '') || '●' : '' });
 }
 browser.tabs.onActivated.addListener(updateBadge);
