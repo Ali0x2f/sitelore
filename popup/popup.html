@@ -8,29 +8,22 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img src="../icons/icon.svg" alt=""><span class="lore-title">SiteLore</span></div>
-    <label class="capture"><span id="state" class="muted">Capture off</span><span class="switch"><input type="checkbox" id="toggle" aria-label="Capture this site"><span></span></span></label>
+    <strong id="origin">SiteLore</strong>
+    <label class="record" id="recordLabel">Record<input type="checkbox" id="toggle" aria-label="Record this site"></label>
   </header>
-  <div class="ornament"><i></i></div>
-
-  <div class="site"><b id="origin">—</b><div id="meta" class="muted"></div></div>
-
-  <button id="verdict" class="verdict" hidden title="Open the summary"></button>
-
-  <div class="main-actions">
-    <button id="dash" class="primary" hidden>Open the summary</button>
-    <button id="reload" title="Turn capture on for this site and reload the tab without the browser cache, so every request is recorded">Capture &amp; reload</button>
-    <button id="check" hidden title="Scan scripts, look for hidden content and re-check the risk. Runs on this device, without AI.">Full check</button>
-  </div>
-  <div id="msg" class="msg muted" role="status"></div>
-
-  <section class="built">
-    <div class="built-head"><span class="lore-label">Built with</span><span id="techNote" class="dim"></span></div>
-    <div id="vulns" class="vulnbox" hidden></div>
-    <div id="tech" class="tech"><span class="muted">Reading the page…</span></div>
-  </section>
-
-  <footer><span id="ai" class="ok">● No AI needed</span><span class="links"><a href="#" id="expert">Expert view</a><a href="#" id="opts">Settings</a><a href="https://github.com/Ali0x2f/sitelore" target="_blank" rel="noopener">GitHub</a></span></footer>
+  <main>
+    <h1 id="verdict"></h1>
+    <p id="meta" class="muted"></p>
+    <ul id="problems" hidden></ul>
+    <button id="main" class="primary" hidden></button>
+    <p id="msg" class="muted" role="status"></p>
+    <details id="built">
+      <summary><span class="muted">Built with</span> <span id="builtLine">…</span></summary>
+      <div id="tech"></div>
+    </details>
+    <p id="builtNote" class="muted" hidden></p>
+  </main>
+  <footer><button id="mute" class="link" hidden></button><button id="opts" class="link">Settings</button></footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

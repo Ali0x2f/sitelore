@@ -214,9 +214,9 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   mark = logs.length;
   await extNav(`${EXT}/popup/popup.html`);
   await sleep(1500);
-  const popupText = await evaluate(extTab, `document.body.innerText.length`);
+  const popupText = await evaluate(extTab, `document.querySelector('main').innerText.trim().replace(/\\s+/g, ' ')`); // the popup is the open tab here, so it is not on a website
   const popupErrs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
-  ok('popup page renders without errors', popupText > 50 && !popupErrs.length, popupErrs.join(' | ') || `${popupText} chars`);
+  ok('popup page renders without errors', popupText.startsWith('Open a website') && !popupErrs.length, popupErrs.join(' | ') || popupText);
 
   // GraphQL: observed operations, then introspection
   const g0 = await call('getGraphql', { origin: LOCAL });

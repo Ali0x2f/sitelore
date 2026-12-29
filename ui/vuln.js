@@ -22,7 +22,7 @@ export function vulnTag(name, version) {
   const v = vulnOf(name, version);
   if (!v) return null;
   const n = v.list.length;
-  return h('span', { class: `vuln sev-${v.severity}`, title: `${n} known ${n === 1 ? 'vulnerability' : 'vulnerabilities'} in ${name} ${version}, worst: ${v.severity}. ${v.fixed ? `Fixed in ${v.fixed}.` : 'No fix in this release line.'}` }, 'vulnerable');
+  return h('span', { class: 'vuln bad', title: `${n} known ${n === 1 ? 'vulnerability' : 'vulnerabilities'} in ${name} ${version}, worst: ${v.severity}. ${v.fixed ? `Fixed in ${v.fixed}.` : 'No fix in this release line.'}` }, 'vulnerable');
 }
 
 /** The list for the technology drawer. */

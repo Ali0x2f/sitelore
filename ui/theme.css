@@ -1,103 +1,58 @@
-/* SiteLore theme: a professional dark interface with a dark-fantasy accent. Clean sans-serif for
-   the UI, monospace for data, engraved gold serif reserved for titles, restrained gold for focus
-   and emphasis, and a diamond ornament as the recurring motif. Dark only, on purpose. */
+/* SiteLore's look, shared by the popup, the dashboard and the settings: the system font, plain lines
+   and native controls, light or dark like the system. Colour is kept for problems: red for
+   important, amber for worth a look. */
 :root {
-  --bg: #0e0d0c; --bg2: #131211; --panel: #171614; --panel2: #1e1c19; --border: #292620; --border2: #3a352c;
-  --text: #ece6d9; --muted: #9d9484; --dim: #6c6558;
-  --gold: #c9a55c; --gold2: #e4cb92; --gold3: #7f6838;
-  --accent: var(--gold); --accent2: #7db8b0;
-  --ok: #8fbf74; --warn: #d99a46; --bad: #d26a58;
-  --radius: 6px;
-  --sans: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --serif: Cinzel, "Cormorant SC", "Trajan Pro", Optima, "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --ring: 0 0 0 3px rgba(201, 165, 92, .18);
-  --shadow: 0 10px 30px rgba(0, 0, 0, .35);
-  color-scheme: dark;
+  color-scheme: light dark;
+  --bg: #ffffff; --ink: #1b1b1b; --muted: #5c5c5c; --line: #dcdcdc; --control: #8a8a8a; --hover: #f3f3f3;
+  --bad: #b3261e; --warn: #8a5300;
+  --radius: 4px;
+  --sans: system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e; --ink: #ededed; --muted: #ababab; --line: #3b3b3d; --control: #77777a; --hover: #29292b;
+    --bad: #ff9a90; --warn: #eeb560;
+  }
 }
 * { box-sizing: border-box; }
-html { background: var(--bg); }
-body {
-  margin: 0; color: var(--text); font: 13px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
-  background: radial-gradient(1100px 420px at 12% -12%, rgba(201,165,92,.06), transparent 65%), var(--bg);
-}
-::selection { background: rgba(201,165,92,.3); color: #fff; }
-a { color: var(--gold2); text-decoration: none; }
-a:hover { text-decoration: underline; text-underline-offset: 2px; }
-code, pre, .mono { font-family: var(--mono); font-size: 12px; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: var(--bg); font: 14px/1.45 var(--sans); }
+h1, h2, h3, h4 { font-weight: 600; line-height: 1.25; }
+a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+a:hover { color: var(--muted); }
+code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 .muted { color: var(--muted); }
-.dim { color: var(--dim); }
+.bad { color: var(--bad); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-/* engraved serif title: the dark-fantasy signature, used sparingly */
-.lore-title {
-  font-family: var(--serif); font-weight: 600; letter-spacing: .16em; text-transform: uppercase;
-  background: linear-gradient(180deg, #f4e2b4 0%, #cfa75a 60%, #9c7a3a 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-/* ornamental divider: ───◆─── */
-.ornament { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
-.ornament::before, .ornament::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--border2) 30%, var(--gold3) 50%, var(--border2) 70%, transparent); }
-.ornament i { width: 6px; height: 6px; transform: rotate(45deg); border: 1px solid var(--gold); background: var(--bg); }
+/* controls */
+button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--control); border-radius: var(--radius); padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--hover); }
+button.primary { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--muted); border-color: var(--muted); }
+button:disabled { opacity: .5; cursor: default; }
+button.danger { color: var(--bad); }
+button.link { background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+button.link:hover:not(:disabled) { background: none; color: var(--muted); }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--control); border-radius: var(--radius); padding: 6px 8px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
 
-/* buttons */
-button, .btn {
-  font: 500 12.5px/1.2 var(--sans); color: var(--text); background: var(--panel2); border: 1px solid var(--border2);
-  border-radius: var(--radius); padding: 7px 12px; cursor: pointer;
-  transition: border-color .15s, color .15s, background .15s, box-shadow .15s;
-}
-button:hover { border-color: var(--gold3); color: var(--gold2); }
-button:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--gold); }
-button.primary { background: linear-gradient(180deg, #d4b06a, #b8924a); border-color: #b8924a; color: #19140b; }
-button.primary:hover { background: linear-gradient(180deg, #e0be7a, #c49d54); color: #19140b; }
-button:disabled { opacity: .45; cursor: default; }
-input, select, textarea {
-  font: 13px/1.4 var(--sans); color: var(--text); background: var(--bg2); border: 1px solid var(--border2);
-  border-radius: var(--radius); padding: 7px 10px;
-}
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold3); box-shadow: var(--ring); }
-input::placeholder, textarea::placeholder { color: var(--dim); }
-input[type=checkbox] { accent-color: var(--gold); }
+/* severity: always next to the word, never colour alone */
+.sev-critical, .sev-high { color: var(--bad); }
+.sev-medium { color: var(--warn); }
+.sev-low, .sev-info { color: var(--muted); }
+.vuln { margin-left: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 
-/* pills */
-.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; line-height: 1.6; border: 1px solid var(--border2); background: rgba(255,255,255,.02); white-space: nowrap; }
-.pill.api { color: #c3a8f5; } .pill.graphql { color: #ec95c2; } .pill.auth { color: var(--gold2); }
-.pill.feed { color: var(--ok); } .pill.websocket { color: var(--accent2); } .pill.tracker, .pill.beacon { color: var(--bad); }
-.pill.document { color: #92b7e8; } .pill.script { color: #e2cf74; } .pill.inline, .pill.structured-data { color: #b9a3e3; }
-.sev-high { color: var(--bad); } .sev-medium { color: var(--warn); } .sev-low { color: var(--gold2); } .sev-info { color: var(--accent2); }
-.ok { color: var(--ok); } .bad { color: var(--bad); }
+/* a small label in a row of labels */
+.pill { display: inline-block; margin-right: 8px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pill.sev-high, .pill.sev-critical { color: var(--bad); } .pill.sev-medium { color: var(--warn); }
 
-/* toggle switch */
-.switch { position: relative; width: 36px; height: 20px; display: inline-block; }
-.switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; background: var(--bg2); border: 1px solid var(--border2); border-radius: 999px; transition: .2s; cursor: pointer; }
-.switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px; background: var(--dim); border-radius: 50%; transition: .2s; }
-.switch input:checked + span { background: rgba(201,165,92,.2); border-color: var(--gold3); }
-.switch input:checked + span::before { transform: translateX(16px); background: var(--gold); }
-
-/* "no AI needed" / info note */
-.offline-note { border: 1px solid var(--border); background: var(--bg2); color: var(--muted); padding: 8px 12px; border-radius: var(--radius); font-size: 12px; }
-.offline-note b { color: var(--ok); font-weight: 600; }
-
-/* announcement banner after an action ("LORE ACQUIRED"): brief and understated */
-.lore-banner {
-  position: fixed; left: 0; right: 0; top: 40%; z-index: 200; pointer-events: none; text-align: center;
-  padding: 14px 0 12px; opacity: 0; transition: opacity .45s ease;
-  background: linear-gradient(90deg, transparent, rgba(8,7,6,.82) 25%, rgba(8,7,6,.88) 50%, rgba(8,7,6,.82) 75%, transparent);
-}
-.lore-banner.show { opacity: 1; }
-.lore-banner .lore-title { font-size: 24px; display: block; }
-.lore-banner small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
-.lore-banner::before, .lore-banner::after { content: ""; position: absolute; left: 25%; right: 25%; height: 1px; background: linear-gradient(90deg, transparent, var(--gold3), transparent); }
-.lore-banner::before { top: 0; } .lore-banner::after { bottom: 0; }
-
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 6px; }
-* { scrollbar-color: var(--border2) transparent; scrollbar-width: thin; }
+.offline-note { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; color: var(--muted); }
+.offline-note b { color: var(--ink); font-weight: 600; }
 
 /* technology logo: a light tile, because many logos are black. Holds the first letter until (or instead of) the image. */
-.logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 3px; vertical-align: middle; background: var(--panel2); border: 1px solid var(--border2); color: var(--muted); font: 600 9px/1 var(--sans); overflow: hidden; }
-.logo.img { background: #f3efe6; border-color: #f3efe6; }
+.logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 3px; vertical-align: -3px; background: var(--hover); color: var(--muted); font: 600 10px/1 var(--sans); overflow: hidden; }
+.logo.img { background: #ffffff; }
 .logo img { width: 14px; height: 14px; object-fit: contain; }
-.chip .logo { margin-right: 5px; }
-.vuln { display: inline-block; margin-left: 5px; padding: 0 5px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; line-height: 1.5; white-space: nowrap; }
-.sev-critical { color: var(--bad); }

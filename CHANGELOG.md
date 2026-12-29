@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+- **A new, plainer look.** System font, thin lines and native controls, light or dark like your system. Colour is only used for problems.
+- **A shorter popup.** It shows the verdict, the risk, each problem once with vulnerable libraries first, and one main button. "Built with" is one line that opens into the full list.
+- Plain words instead of the fantasy ones, and no more banners across the page.
+
 ### Fixed
 - **Private windows are never recorded.** If you allowed SiteLore in private windows, requests, cookies and pages of a captured site were also saved from there. Vulnerability alerts still work in private windows, in memory only.
 - **Exports mask secrets in web addresses everywhere.** A token in an address could show up unmasked in the evidence of a technology or finding, in the JSON and Markdown exports. Check files you exported with an earlier version before you share them.
