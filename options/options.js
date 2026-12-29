@@ -37,7 +37,7 @@ function readRow(row) {
 }
 
 const CHECKS = ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'techLogosAll', 'wsCapture'];
-const SELECTS = ['vulnCheck', 'vulnBadge', 'vulnNotify', 'vulnRepeat'];
+const SELECTS = ['vulnCheck', 'vulnBadge', 'vulnNotify', 'vulnRepeat', 'vulnRecheck'];
 const rows = {}; // provider name -> its form row, kept while you switch between providers
 
 async function load() {
@@ -99,6 +99,7 @@ $('save').onclick = async () => {
     await send('saveSettings', { patch: {
       ...Object.fromEntries(CHECKS.map((k) => [k, $(k).checked])),
       ...Object.fromEntries(SELECTS.map((k) => [k, $(k).value])),
+      vulnRecheck: Number($('vulnRecheck').value),
       uiMode: $('uiMode').value,
       techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
       bodyCapBytes: num('bodyCapKB', 16, 2048) * 1024,

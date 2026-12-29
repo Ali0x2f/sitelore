@@ -168,7 +168,13 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   await nav(site, LOCAL + '/new-jquery');
   await sleep(1500);
   ok('an up-to-date version is not marked', await badge() !== '!');
-  await call('saveSettings', { patch: { techDbUrl: techUrl } });
+  await call('saveSettings', { patch: { vulnRecheck: 3 } });
+  await nav(site, LOCAL + '/late-jquery');
+  await sleep(900);
+  const early = await badge();
+  for (let i = 0; i < 30 && await badge() !== '!'; i++) await sleep(150);
+  ok('a library that loads late is found by the second look', early !== '!' && await badge() === '!');
+  await call('saveSettings', { patch: { techDbUrl: techUrl, vulnRecheck: 5 } });
   await nav(site, LOCAL + '/');
   await waitFor(site, `document.title === 'DONE'`);
 

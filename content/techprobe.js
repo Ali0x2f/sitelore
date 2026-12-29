@@ -1,5 +1,5 @@
 // Read-only technology probe shared by the page harvester (captured sites), the popup's quick
-// glance (any page, run once when you open the popup) and the vulnerability check (once per page load). It reads meta tags, JS globals, DOM selectors
+// glance (any page, run once when you open the popup) and the vulnerability check (twice per page load at most). It reads meta tags, JS globals, DOM selectors
 // and HTML listed by the open-source webappanalyzer rules; nothing on the page is modified or sent
 // anywhere but the extension's own background page.
 (() => {
