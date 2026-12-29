@@ -155,6 +155,9 @@ const tech = Object.entries(site2.tech).filter(([, t]) => t.source === 'webappan
 ok('technologies detected with versions', tech.some((t) => t === 'Nginx 1.25.3') && tech.some((t) => t.startsWith('Next.js 14.1')), tech.join(', '));
 ok('no case-duplicate tech entries', new Set(Object.keys(site2.tech).map((k) => k.toLowerCase())).size === Object.keys(site2.tech).length, Object.keys(site2.tech).join(', '));
 ok('rule source recorded', site2.techSource?.license === 'GPL-3.0');
+await call('detectSketchy', { origin: ORIGIN });
+const lib = (await call('getFindings', { origin: ORIGIN })).find((f) => f.type === 'sketchy:vulnerable-library' && f.vuln.name === 'Next.js');
+ok('vulnerable library becomes a finding', lib?.vuln.version === '14.1.0' && lib.vuln.list.length > 0, lib?.title || 'none');
 const tstat = await call('techDbStatus');
 ok('tech status for settings', tstat.count > 3000, `${tstat.count} technologies`);
 // popup quick glance on a site that is NOT captured: one page probe + its document headers, nothing stored

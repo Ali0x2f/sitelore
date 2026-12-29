@@ -2,6 +2,8 @@
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { isEnabled } from './settings.js';
+import { lookup } from './vulns.js';
+import { vulnFindings } from '../lib/vulns.js';
 import { networkSignals, buildFindings, scoreFindings } from '../lib/sketchy.js';
 import { safeUrl, isThirdParty, truncate } from '../lib/util.js';
 
@@ -78,10 +80,23 @@ export async function recordCode(origin, file, report) {
 /** Cancel a pending check (after wipe/import). */
 export function forget(origin) { clearTimeout(timers.get(origin)); timers.delete(origin); }
 
+async function libraries(origin, site) {
+  const items = Object.entries(site.tech || {}).map(([name, t]) => ({ name, version: t.version }));
+  return vulnFindings(origin, site.tech, await lookup({ items }));
+}
+
+/** After technologies were detected: check again only if the vulnerable libraries changed. */
+export async function librariesSeen(origin) {
+  const key = (list) => list.map((f) => f.title).sort().join('|');
+  const now = await libraries(origin, await pipeline.getSite(origin));
+  const before = (await kb.byIndex('findings', 'origin', origin)).filter((f) => f.type === 'sketchy:vulnerable-library');
+  if (key(now) !== key(before)) schedule(origin);
+}
+
 export async function detect({ origin }) {
   if (!(await pipeline.hasSite(origin))) return { score: 0, level: 'clean', breakdown: {}, count: 0, message: 'Nothing is captured for this site yet' };
   const site = await pipeline.getSite(origin);
-  const findings = buildFindings(origin, bucket(site), site);
+  const findings = [...buildFindings(origin, bucket(site), site), ...await libraries(origin, site)];
   const old = await kb.byIndex('findings', 'origin', origin);
   for (const f of old.filter((x) => x.source === 'sketchy')) await kb.del('findings', f.id);
   await kb.putMany('findings', findings);

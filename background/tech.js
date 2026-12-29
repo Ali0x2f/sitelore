@@ -4,6 +4,7 @@
 // HTML) sent by the content script on captured sites.
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
+import { librariesSeen } from './sketchy.js';
 import { getSettings, isEnabled } from './settings.js';
 import { compile, detect, probeSpec, SOURCE, techCategory } from '../lib/techdb.js';
 import { LIBRARIES } from '../lib/vulns.js';
@@ -129,6 +130,7 @@ async function run(origin, page = null) {
   }
   site.techSource = { name: SOURCE.name, license: SOURCE.license, repo: SOURCE.repo, fetchedAt: meta?.fetchedAt, count: meta?.count };
   pipeline.markSiteDirty(origin);
+  await librariesSeen(origin);
   return { found: found.length };
 }
 
