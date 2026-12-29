@@ -66,7 +66,7 @@ async function renderVulns(items) {
     ...bad.slice(0, 5).map((t) => h('span', { class: 'vline' }, h('i', { class: `sev-dot sev-${t.v.severity}` }),
       `${t.name} ${t.version}: ${t.v.severity}${t.v.fixed ? `, fixed in ${t.v.fixed}` : ', no fix in this release line'}`)),
     bad.length > 5 ? h('span', { class: 'dim' }, `and ${bad.length - 5} more`) : null,
-    alerts ? toggle : null);
+    alerts && !tab.incognito ? toggle : null); // muting saves the address, and private windows leave no trace
 }
 
 let glanceTry = 0;
@@ -109,6 +109,14 @@ async function render() {
   const others = Object.values(site?.hosts || {}).filter((x) => x.thirdParty).length;
   $('meta').textContent = known ? `${site.requestCount.toLocaleString()} requests · ${st.endpointCount} endpoints · ${others} other host${others === 1 ? '' : 's'}`
     : enabled ? 'Capture is on. Reload the page to fill the summary.' : 'Not captured yet. Capture records what this site does while you browse it, on this device only.';
+
+  if (tab.incognito) { // never recorded, so there is nothing to switch on here
+    $('state').textContent = 'Private window'; $('state').className = 'muted';
+    $('meta').textContent = 'SiteLore does not record private windows.';
+    $('toggle').checked = false; $('toggle').disabled = true;
+    for (const id of ['dash', 'check', 'reload', 'verdict']) $(id).hidden = true;
+    return;
+  }
 
   // one clear next step: capture first, the summary once there is one
   $('dash').hidden = !known;

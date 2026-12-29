@@ -106,6 +106,7 @@ function attachFilter(rec, capBytes) {
 const LISTENERS = {
   onBeforeRequest: [(d) => {
     if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
+    if (d.incognito) return; // private windows are never recorded
     if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
     const topUrl = topUrlOf(d);
     const origin = originOf(topUrl);

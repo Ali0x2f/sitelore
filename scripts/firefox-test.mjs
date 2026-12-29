@@ -76,13 +76,15 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   fs.writeFileSync(vulnsJs, fs.readFileSync(vulnsJs, 'utf8').replace(/url: 'https:[^']+jsrepository[^']+'/, `url: '${LOCAL}/vulns.json'`));
   const bg = path.join(copy, 'background/background.html');
   fs.writeFileSync(bg, fs.readFileSync(bg, 'utf8').replace('</body>', '<script src="test-open.js"></script></body>'));
-  const { extension } = await bidi('webExtension.install', { extensionData: { type: 'path', path: copy } });
+  const { extension } = await bidi('webExtension.install', { extensionData: { type: 'path', path: copy }, 'moz:allowPrivateBrowsing': true });
   ok('installed as a temporary add-on', extension === 'sitelore@ali0x2f', extension);
 
   let tree;
   for (let i = 0; i < 40; i++) { tree = (await bidi('browsingContext.getTree', {})).contexts; if (tree.some((c) => c.url.startsWith(EXT))) break; await sleep(250); }
+  await sleep(1500); // the private browsing permission restarts the add-on once, which opens a second page
+  tree = (await bidi('browsingContext.getTree', {})).contexts;
   const site = tree.find((c) => !c.url.startsWith(EXT)).context;
-  const extTab = tree.find((c) => c.url.startsWith(EXT))?.context;
+  const extTab = tree.findLast((c) => c.url.startsWith(EXT))?.context;
   ok('extension page opened', !!extTab, tree.map((c) => c.url).join(', '));
   const nav = (context, url) => bidi('browsingContext.navigate', { context, url, wait: 'complete' });
   let navN = 0;
@@ -146,6 +148,24 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   ok('storage snapshot arrives', !!storage, JSON.stringify(storage).slice(0, 100));
   const pages = await call('getPages', { origin: LOCAL });
   ok('page info (JSON-LD) captured', JSON.stringify(pages).includes('Test Lamps'), `${pages?.length} pages`);
+
+  // private windows: SiteLore may run there, but never records them, even on a captured site
+  const known = (await bidi('browsingContext.getTree', {})).contexts.map((c) => c.context);
+  const runsThere = await evaluate(extTab, 'browser.extension.isAllowedIncognitoAccess()');
+  const win = await evaluate(extTab, `browser.windows.create({ incognito: true, url: ${JSON.stringify(`${LOCAL}/?window=private`)} }).then((w) => ({ id: w.id, incognito: w.incognito, tab: w.tabs[0].id }))`);
+  let priv;
+  for (let i = 0; i < 40 && !priv; i++) { priv = (await bidi('browsingContext.getTree', {})).contexts.find((c) => !known.includes(c.context) && c.url.startsWith(LOCAL))?.context; await sleep(150); }
+  await waitFor(priv, `document.title === 'DONE'`);
+  await evaluate(priv, `(localStorage.setItem('private-key', 'x'), document.cookie = 'private-cookie=1', true)`);
+  await nav(priv, LOCAL + '/?window=private2');
+  await waitFor(priv, `document.title === 'DONE'`);
+  await call('techGlance', { tabId: win.tab });
+  await call('refreshStorage', { origin: LOCAL });
+  await sleep(2500);
+  const kept = JSON.stringify([await call('exportSite', { origin: LOCAL }), await call('getStorage', { origin: LOCAL })]);
+  ok('a private window is never recorded', runsThere && win.incognito && !/window=private|private-key|private-cookie/.test(kept) && (await call('getEndpoints', { origin: LOCAL })).find((e) => e.template === '/api/items/{id}').hits === 3,
+    JSON.stringify({ runsThere, ...win }));
+  await evaluate(extTab, `browser.windows.remove(${win.id})`);
 
   // vulnerability alerts: icon mark and notification as soon as the page has loaded
   const techUrl = (await call('getSettings')).techDbUrl;

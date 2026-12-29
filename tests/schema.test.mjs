@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { infer, merge, sketch, keyPaths, schemaHash } from '../lib/schema.js';
-import { redactJSON, redactUrl } from '../lib/redact.js';
+import { redactJSON, redactUrl, redactQuery } from '../lib/redact.js';
 import { classify } from '../lib/classify.js';
 import { siteOf, tryParseJSON } from '../lib/util.js';
 
@@ -38,4 +38,11 @@ test('classification + utils', () => {
   assert.equal(classify({ url: 'https://x.com/feed.xml', type: 'xmlhttprequest', method: 'GET', contentType: 'application/rss+xml' }).category, 'feed');
   assert.equal(siteOf('a.b.example.co.uk'), 'example.co.uk');
   assert.deepEqual(tryParseJSON(")]}',\n{\"a\":1}"), { a: 1 });
+});
+
+test('redactQuery masks secret parameters anywhere in a text and leaves the rest alone', () => {
+  assert.equal(redactQuery('GET https://a.example/x?page=2&api_key=abc · seen twice'), 'GET https://a.example/x?page=2&api_key=REDACTED · seen twice');
+  assert.equal(redactQuery('/login?next=https%3A%2F%2Fa.example%2F%3Ftoken%3Dabc%26page%3D2&lang=en'), '/login?next=https%3A%2F%2Fa.example%2F%3Ftoken%3DREDACTED%26page%3D2&lang=en');
+  assert.equal(redactQuery('https://me:pw@a.example/#access_token=abc'), 'https://a.example/#access_token=REDACTED');
+  for (const same of ['a = b && c == d', 'mail me@a.example', 'https://a.example/@user?page=1', 'width=3']) assert.equal(redactQuery(same), same);
 });

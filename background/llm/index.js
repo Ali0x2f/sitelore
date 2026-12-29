@@ -40,9 +40,10 @@ export function extractJSON(text) {
 /**
  * @param {string} name provider key
  * @param {object} cfg  provider settings {baseUrl, model, apiKey}
+ * `origin` is the site the prompt is about: deleting the site deletes its cached answers.
  * @returns {{text, json?, usage:{in,out}, cached:boolean}}
  */
-export async function complete(name, cfg, { system, prompt, json = false, maxTokens, useCache = true }) {
+export async function complete(name, cfg, { system, prompt, json = false, maxTokens, useCache = true, origin }) {
   const p = PROVIDERS[name];
   if (!p) throw new Error(`Unknown provider "${name}"`);
   if (p.needsKey && !cfg.apiKey) throw new Error(`${p.label}: add an API key in Sitelore settings`);
@@ -66,7 +67,7 @@ export async function complete(name, cfg, { system, prompt, json = false, maxTok
       }
     }
     const value = { text: r.text, json: parsed };
-    if (useCache) await kb.put('llmcache', { key, ts: Date.now(), value });
+    if (useCache) await kb.put('llmcache', { key, origin, ts: Date.now(), value });
     return { ...value, usage, cached: false };
   } finally {
     release();
