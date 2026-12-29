@@ -227,17 +227,20 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
 
   // dashboard tabs render; screenshots
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const tab of ['summary', 'endpoints', 'requests', 'graphql', 'sockets', 'pages', 'storage', 'history', 'ask']) {
+  for (const tab of ['summary', 'traffic', 'traffic/trackers', 'traffic/graphql', 'traffic/live', 'traffic/pages', 'traffic/requests', 'storage', 'changes', 'ask']) {
     mark = logs.length;
+    await extNav(`${EXT}/popup/popup.css`);
     await extNav(`${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`);
-    await sleep(1200);
-    await evaluate(extTab, `(document.querySelector('#tabs a[data-tab="${tab}"]').click(), true)`);
+    await sleep(900);
+    const [section, kind] = tab.split('/');
+    await evaluate(extTab, `(document.querySelector('#tabs a[data-tab="${section}"]').click(), true)`);
+    if (kind) { await sleep(500); await evaluate(extTab, `(document.querySelector('[data-k="Kind of traffic:${kind}"]').click(), true)`); }
     await sleep(1200);
     const errs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
-    const len = await evaluate(extTab, `document.querySelector('main').innerText.length`);
-    ok(`dashboard ${tab} tab renders`, len > 100 && !errs.length, errs.join(' | ') || `${len} chars`);
+    const { len, stray, lost } = await evaluate(extTab, `(() => { const text = document.querySelector('main').innerText; return { len: text.length, stray: /\\bnull\\b|\\bundefined\\b|\\bNaN\\b|\\[object/.test(text), lost: /could not be shown/.test(text) || !location.hash.endsWith('${tab === 'summary' ? '' : tab}') }; })()`);
+    ok(`dashboard ${tab} tab renders`, len > 100 && !errs.length && !stray && !lost, errs.join(' | ') || JSON.stringify({ len, stray, lost }));
     const shot = await bidi('browsingContext.captureScreenshot', { context: extTab });
-    fs.writeFileSync(path.join(SHOTS, `${tab}.png`), Buffer.from(shot.data, 'base64'));
+    fs.writeFileSync(path.join(SHOTS, `${tab.replace('/', '-')}.png`), Buffer.from(shot.data, 'base64'));
   }
 
   // ---------------------------------------------------------- summary, routing, state
@@ -266,28 +269,30 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   await dash(`(document.querySelector('#captureToggle').click(), true)`);
   await sleep(800);
   await blank(); await extNav(`${route}/sketchy`); await sleep(1200);
-  ok('links to the old tabs open the Summary', await dash(`document.querySelector('#tabs [aria-current=page]').innerText`) === 'Summary');
+  const moved = [];
+  for (const old of ['sketchy', 'sockets', 'history']) { await dash(`(location.hash = '#${encodeURIComponent(LOCAL)}/${old}', true)`); await sleep(700); moved.push(await dash(`document.querySelector('#tabs [aria-current=page]').innerText + (document.querySelector('[aria-label="Kind of traffic"] [aria-pressed=true]') ? ', ' + document.querySelector('[aria-label="Kind of traffic"] [aria-pressed=true]').innerText : '')`)); }
+  ok('links to the old tabs still lead somewhere', moved.join(' | ') === 'Summary | Traffic, Live messages | Changes', moved.join(' | '));
 
-  await dash(`(document.querySelector('#tabs [data-tab="endpoints"]').click(), true)`);
+  await dash(`(document.querySelector('#tabs [data-tab="traffic"]').click(), true)`);
   await sleep(900);
   await dash(`(() => { const i = document.querySelector('input[data-k="q:ep"]'); i.focus(); i.value = 'items'; i.dispatchEvent(new Event('input')); return true; })()`);
   await sleep(700);
-  const typed = await dash(`({ value: document.activeElement?.value, key: document.activeElement?.dataset?.k, rows: document.querySelectorAll('#view tr.click').length })`);
+  const typed = await dash(`({ value: document.activeElement?.value, key: document.activeElement?.dataset?.k, rows: document.querySelectorAll('#view .traffic tbody tr').length })`);
   ok('filtering keeps focus and text', typed.key === 'q:ep' && typed.value === 'items' && typed.rows > 0, JSON.stringify(typed));
-  await dash(`(() => { const r = document.querySelector('#view tr.click'); r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+  await dash(`(() => { const r = [...document.querySelectorAll('#view .traffic .link')].find((x) => !x.hasAttribute('aria-expanded')); r.focus(); r.click(); return true; })()`);
   await sleep(700);
   const drawerOpen = await dash(`!document.querySelector('#drawer').hidden`);
   await dash(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true)`);
-  ok('rows open with the keyboard, Escape closes', drawerOpen && await dash(`document.querySelector('#drawer').hidden`));
+  ok('an address opens its details, Escape closes them and gives the focus back', drawerOpen && await dash(`document.querySelector('#drawer').hidden && document.activeElement.matches('.traffic .link')`));
 
   // a second site: nothing typed for the first may show up there
   const OTHER = 'https://other.example';
   const other = JSON.parse(JSON.stringify(await call('exportSite', { origin: LOCAL })).replaceAll(LOCAL, OTHER));
   const imported = await call('importSite', { data: other });
   ok('import adds the site', imported?.origin === OTHER, JSON.stringify(imported));
-  await blank(); await extNav(`${route}/graphql`); await sleep(1500);
+  await blank(); await extNav(`${route}/traffic/graphql`); await sleep(1500);
   const setHeader = await dash(`(() => { const el = [...document.querySelectorAll('#view textarea, #view input')].find((x) => /authorization|header/i.test(x.placeholder + (x.getAttribute('aria-label') || ''))); if (!el) return false; el.value = 'Authorization: Bearer secret-of-site-one'; el.dispatchEvent(new Event('input')); return true; })()`);
-  await dash(`(location.hash = '#${encodeURIComponent(OTHER)}/graphql', true)`);
+  await dash(`(location.hash = '#${encodeURIComponent(OTHER)}/traffic/graphql', true)`);
   await sleep(1500);
   const leak = await dash(`({ title: document.querySelector('#site').selectedOptions[0].text, leaked: [...document.querySelectorAll('#view textarea, #view input')].some((x) => x.value.includes('secret-of-site-one')) })`);
   ok('typed GraphQL headers do not follow to another site', setHeader && leak.title === 'other.example' && !leak.leaked, JSON.stringify({ setHeader, ...leak }));

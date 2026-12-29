@@ -10,6 +10,7 @@ import { maskValue } from '../lib/storage.js';
 import { redactString } from '../lib/redact.js';
 import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.js';
 import { summarize, summaryMarkdown } from '../lib/summary.js';
+import { SEVERITY_LABEL } from '../lib/findings.js';
 import { summaryView } from './summary.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,11 +18,11 @@ const $ = (id) => document.getElementById(id);
 // queries and above all typed request headers never carry over.
 const freshSite = () => ({
   site: null, endpoints: [], hist: null, captureOn: false, captureAll: false,
-  filter: '', reqFilter: '', catFilter: '', stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', open: new Set(),
+  filter: '', stFilter: '', stArea: 'all', showValues: false, histFilter: 'all', open: new Set(),
   wsSel: null, wsDir: 'all', wsType: '', wsFilter: '',
   gql: { sel: null, filter: '', unused: false, url: '', headers: '', builder: null, result: null },
 });
-const state = { origin: null, tab: 'summary', sites: [], epView: 'tree', aiOn: false, ...freshSite() };
+const state = { origin: null, tab: 'summary', kind: 'all', sites: [], aiOn: false, ...freshSite() };
 
 /** Site data, fetched once and reused until the next refresh, so filtering doesn't hit the database. */
 const cache = new Map();
@@ -36,13 +37,20 @@ function reload() { cache.clear(); return renderView(); }
 // ---------------------------------------------------------------- where we are: #<origin>[/<section>]
 const TABS = [...document.querySelectorAll('#tabs a')].map((a) => a.dataset.tab);
 
+// the parts of Traffic, and where links from before 0.5.0 lead (overview, findings and sketchy: the Summary)
+const KINDS = { all: 'All', api: 'API', graphql: 'GraphQL', live: 'Live messages', pages: 'Pages', trackers: 'Trackers', requests: 'Every request' };
+const MOVED = { endpoints: 'traffic', requests: 'traffic/requests', graphql: 'traffic/graphql', sockets: 'traffic/live', pages: 'traffic/pages', history: 'changes' };
+
 function parseRoute() {
-  const [o, tab] = location.hash.slice(1).split('/');
+  const [o, ...rest] = location.hash.slice(1).split('/');
   let origin = null;
   try { origin = originOf(decodeURIComponent(o)); } catch { /* malformed link */ }
-  return { origin, tab: TABS.includes(tab) ? tab : 'summary' }; // links from before 0.5.0 (overview, findings, sketchy) end up here too
+  const [tab, kind] = (Object.hasOwn(MOVED, rest[0]) ? MOVED[rest[0]] : rest.join('/')).split('/');
+  return { origin, tab: TABS.includes(tab) ? tab : 'summary', kind: Object.hasOwn(KINDS, kind) ? kind : 'all' };
 }
-const routeOf = (origin, tab) => (origin ? `#${encodeURIComponent(origin)}${tab && tab !== 'summary' ? `/${tab}` : ''}` : '');
+/** `tab` can name a part of Traffic too: traffic/graphql. */
+const routeOf = (origin, tab) => (origin ? `#${encodeURIComponent(origin)}${tab && tab !== 'summary' ? `/${tab.replace(/\/all$/, '')}` : ''}` : '');
+const here = () => (state.tab === 'traffic' ? `traffic/${state.kind}` : state.tab);
 
 /** Go to a site and section. Back returns to where you were. */
 function routeTo(origin, tab) {
@@ -53,8 +61,8 @@ function routeTo(origin, tab) {
   return undefined;
 }
 async function applyRoute() {
-  const { origin, tab } = parseRoute();
-  state.tab = tab;
+  const { origin, tab, kind } = parseRoute();
+  Object.assign(state, { tab, kind });
   if (origin !== state.origin) await selectSite(origin);
   else await renderView();
 }
@@ -148,343 +156,68 @@ const views = {
     });
   },
 
-  endpoints() {
-    const q = state.filter.toLowerCase();
-    const cats = [...new Set(state.endpoints.map((e) => e.category))].sort();
-    const list = state.endpoints
-      .filter((e) => !state.catFilter || e.category === state.catFilter)
-      .filter((e) => !q || `${e.method} ${e.template} ${e.ai?.purpose || ''} ${e.schema ? keyPaths(e.schema).join(' ') : ''}`.toLowerCase().includes(q))
-      .sort((a, b) => b.hits - a.hits);
-    const row = (e) => h('tr', { class: 'click', onclick: () => openEndpoint(e) },
-      h('td', { class: 'mono' }, e.method),
-      h('td', { class: 'url' }, e.template, e.thirdParty ? h('span', { class: 'dim' }, ' (3rd)') : null),
-      h('td', {}, h('span', { class: `pill ${e.category}` }, e.category)),
-      h('td', {}, e.hits),
-      h('td', {}, ...Object.keys(e.statuses || {}).map((st) => h('span', { class: `st${String(st)[0]}` }, st + ' '))),
-      h('td', { class: 'muted' }, e.sources.join(', ')),
-      h('td', {}, e.schema ? h('span', { class: 'ok', title: 'JSON schema captured' }, '{…}') : h('span', { class: 'dim' }, '—')),
-      h('td', {}, truncate(e.ai?.purpose || '', 110)));
-    const head = h('tr', {}, ...['method', 'endpoint', 'cat', 'hits', 'status', 'source', 'json', 'ai note (optional)'].map((t) => h('th', {}, t)));
-    let body;
-    if (state.epView === 'tree') {
-      const groups = {};
-      for (const e of list) (groups[groupKey(e)] ||= []).push(e);
-      const entries = Object.entries(groups).map(([k, eps]) => [k, eps, eps.reduce((n, e) => n + e.hits, 0)]).sort((a, b) => b[2] - a[2]);
-      body = h('div', {}, ...entries.map(([key, eps, hits]) => {
-        const st = {};
-        for (const e of eps) for (const [code, n] of Object.entries(e.statuses || {})) { const c = /^\d/.test(code) ? code[0] + 'xx' : 'err'; st[c] = (st[c] || 0) + n; }
-        const catSet = [...new Set(eps.map((e) => e.category))];
-        return h('details', { class: 'group', open: entries.length <= 6 || !!q, 'data-k': `grp:${q}:${key}` },
-          h('summary', {},
-            h('span', { class: 'path' }, key),
-            h('span', { class: 'chips' }, ...catSet.slice(0, 4).map((c) => h('span', { class: `pill ${c}` }, c))),
-            h('span', {}, ...Object.entries(st).map(([c, n]) => h('span', { class: `st${c[0] === 'e' ? 'err' : c[0]}` }, `${c}·${n} `))),
-            h('span', { class: 'muted' }, `${eps.length} ep · ${hits} hits`)),
-          h('table', {}, head.cloneNode(true), ...eps.map(row)));
-      }));
-    } else {
-      body = h('table', {}, head, ...list.map(row));
-    }
-    return h('div', {},
-      endpointStats(list),
-      h('div', { class: 'toolbar' },
-        search('ep', 'Search addresses, JSON fields, notes', state.filter, (v) => { state.filter = v; }),
-        h('select', { onchange: (e) => { state.catFilter = e.target.value; renderView(); } },
-          h('option', { value: '' }, 'all categories'), ...cats.map((c) => h('option', { value: c, selected: c === state.catFilter }, c))),
-        h('span', { class: 'seg' },
-          h('button', { class: state.epView === 'tree' ? 'on' : '', onclick: () => { state.epView = 'tree'; renderView(); } }, 'tree'),
-          h('button', { class: state.epView === 'list' ? 'on' : '', onclick: () => { state.epView = 'list'; renderView(); } }, 'list')),
-        h('span', { class: 'muted' }, `${list.length} endpoints`)),
-      body);
-  },
-
-  async requests() {
-    const reqs = await load('getRequests', { limit: 2000 });
-    const q = state.reqFilter.toLowerCase();
-    const list = reqs.filter((r) => !q || `${r.method} ${r.url} ${r.category} ${r.status} ${r.host}`.toLowerCase().includes(q));
-    return h('div', {},
-      h('div', { class: 'toolbar' },
-        search('req', 'Filter by URL, host, category, status', state.reqFilter, (v) => { state.reqFilter = v; }),
-        h('button', { onclick: () => refresh() }, 'Refresh'),
-        h('span', { class: 'muted' }, `${list.length > 1500 ? 'first 1,500 of ' : ''}${list.length.toLocaleString()} of the ${reqs.length.toLocaleString()} most recent`)),
-      h('table', {},
-        h('tr', {}, ...['Time', 'Method', 'URL', 'Cat', 'Status', 'Size', 'ms'].map((t) => h('th', {}, t))),
-        ...list.slice(0, 1500).map((r) => h('tr', { class: r.endpointId ? 'click' : '', onclick: r.endpointId ? () => { const e = state.endpoints.find((x) => x.id === r.endpointId); if (e) openEndpoint(e); } : null },
-          h('td', { class: 'muted' }, new Date(r.ts).toLocaleTimeString()),
-          h('td', { class: 'mono' }, r.method),
-          h('td', { class: 'url' }, truncate(r.url, 160), r.redirects ? h('span', { class: 'muted' }, ` ↪ ${r.redirects.length}`) : null),
-          h('td', {}, h('span', { class: `pill ${r.category}` }, r.category)),
-          h('td', { class: r.error ? 'sterr' : `st${String(r.status)[0]}` }, r.error || r.status || ''),
-          h('td', {}, r.fromCache ? 'cache' : formatBytes(r.size)),
-          h('td', {}, r.duration ?? '')))));
+  traffic() {
+    return { graphql: graphqlView, live: liveView, pages: pagesView, requests: requestsView }[state.kind]?.() ?? addressesView();
   },
 
   async storage() {
-    const { entries, idb, stats } = await load('getStorage');
+    const { entries, idb } = await load('getStorage');
     const q = state.stFilter.toLowerCase();
-    const show = (v) => (state.showValues ? truncate(String(v ?? ''), 140) : maskValue(v));
     const list = entries
       .filter((e) => state.stArea === 'all' || e.area === state.stArea)
       .filter((e) => !q || `${e.key} ${e.scope} ${e.kind} ${state.showValues ? e.value : ''}`.toLowerCase().includes(q))
       .sort((a, b) => (a.present === false) - (b.present === false) || (b.sensitive - a.sensitive) || a.key.localeCompare(b.key));
     const live = entries.filter((e) => e.present !== false);
-    const kinds = {};
-    for (const e of live) kinds[e.kind] = (kinds[e.kind] || 0) + 1;
-    const cookies = live.filter((e) => e.area === 'cookie');
-    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
-    const flagPills = (e) => e.area !== 'cookie' ? [] : [
-      e.httpOnly ? h('span', { class: 'pill ok' }, 'httpOnly') : h('span', { class: 'pill sev-medium' }, 'js-readable'),
-      e.secure ? h('span', { class: 'pill' }, 'secure') : null,
-      e.sameSite ? h('span', { class: 'pill' }, `sameSite:${e.sameSite === 'no_restriction' ? 'none' : e.sameSite}`) : null,
-      e.thirdParty ? h('span', { class: 'pill tracker' }, '3rd') : null,
-      e.partition ? h('span', { class: 'pill' }, 'partitioned') : null];
+    const readable = (e) => ['session-id', 'auth-token'].includes(e.kind) && (e.area !== 'cookie' || !e.httpOnly); // login data any script on the page can take
+    const cookies = live.filter((e) => e.area === 'cookie').length;
+    const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+    const facts = [
+      live.some(readable) ? h('span', { class: 'bad' }, `Scripts on the page can read ${n(live.filter(readable).length, 'login token')}. `) : null,
+      live.some((e) => e.kind === 'tracking-id') ? `${n(live.filter((e) => e.kind === 'tracking-id').length, 'item recognises', 'items recognise')} you. ` : null,
+      live.some((e) => e.pii) ? `${n(live.filter((e) => e.pii).length, 'item contains', 'items contain')} personal data. ` : null,
+      entries.length > live.length ? `${n(entries.length - live.length, 'item is', 'items are')} no longer there. ` : null,
+      Object.keys(idb).length ? `Databases: ${Object.values(idb).flat().map((d) => d.name).join(', ')}.` : null];
+    const notes = (e) => [readable(e) ? h('span', { class: 'bad' }, 'scripts can read it') : null,
+      ...[e.present === false && 'gone', e.jwt && (e.jwt.expired ? 'expired JWT' : 'JWT'), e.pii && `contains ${e.pii}`, e.thirdParty && 'other company', e.area === 'cookie' && !e.secure && 'not Secure', e.partition && 'partitioned'].filter(Boolean)];
+    const AREA = { cookie: 'Cookie', local: 'Local storage', session: 'Session storage' };
     const row = (e) => h('tr', { class: `click ${e.present === false ? 'gone' : ''}`, onclick: () => openStorageEntry(e) },
-      h('td', {}, h('span', { class: `pill ${e.area === 'cookie' ? 'auth' : e.area === 'local' ? 'api' : 'websocket'}` }, e.area)),
-      h('td', { class: 'url' }, e.key, e.present === false ? h('span', { class: 'dim' }, ' (gone)') : null),
-      h('td', { class: 'url muted' }, e.scope),
-      h('td', {}, h('span', { class: `pill ${e.sensitive ? 'sev-medium' : ''}` }, e.kind), e.jwt ? h('span', { class: 'pill graphql' }, 'jwt') : null),
-      h('td', {}, h('span', { class: 'chips' }, ...flagPills(e))),
-      h('td', { class: 'muted' }, e.area === 'cookie' ? (e.session ? 'session' : e.expires ? new Date(e.expires).toISOString().slice(0, 10) : '—') : `${e.size} B${e.changes ? ` · ${e.changes}×` : ''}`),
-      h('td', { class: 'url' }, show(e.value)));
+      h('td', { class: 'url' }, e.key), h('td', {}, e.kind.replace(/-/g, ' ')), h('td', {}, AREA[e.area] || e.area, h('div', { class: 'muted url' }, e.scope.replace(/^https?:\/\//, ''))),
+      h('td', {}, ...notes(e).flatMap((x, i) => (x ? [i && notes(e)[i - 1] ? ', ' : null, x] : []))),
+      h('td', {}, e.area !== 'cookie' ? (e.area === 'session' ? 'with the tab' : 'never') : e.session ? 'with the browser' : e.expires ? new Date(e.expires).toLocaleDateString() : ''),
+      h('td', { class: 'url' }, state.showValues ? truncate(String(e.value ?? ''), 140) : maskValue(e.value)));
     return h('div', {},
-      h('div', { class: 'strip' },
-        cell('stored', [['cookies', cookies.length], ['localStorage', live.filter((e) => e.area === 'local').length], ['sessionStorage', live.filter((e) => e.area === 'session').length], ['total size', formatBytes(live.reduce((n, e) => n + e.size, 0))], ['gone', entries.length - live.length]]),
-        cell('by kind', Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 6)),
-        cell('cookie flags', [['httpOnly', cookies.filter((e) => e.httpOnly).length], ['js-readable', cookies.filter((e) => !e.httpOnly).length], ['secure', cookies.filter((e) => e.secure).length], ['third-party', cookies.filter((e) => e.thirdParty).length], ['partitioned', cookies.filter((e) => e.partition).length]]),
-        cell('secrets', [['tokens / session ids', live.filter((e) => e.sensitive).length], ['JWTs', live.filter((e) => e.jwt).length], ['expired JWTs', live.filter((e) => e.jwt?.expired).length], ['with personal data', live.filter((e) => e.pii).length]]),
-        cell('indexeddb', Object.entries(idb).flatMap(([scope, dbs]) => dbs.map((d) => [d.name, `v${d.version ?? '?'}`])).slice(0, 6).concat(Object.keys(idb).length ? [] : [['none seen', '']]))),
+      h('h1', {}, live.length ? [cookies && n(cookies, 'cookie'), live.length - cookies && n(live.length - cookies, 'other item')].filter(Boolean).join(' and ') : 'Nothing kept in your browser yet'),
+      facts.some(Boolean) ? h('p', {}, ...facts) : null,
       h('div', { class: 'toolbar' },
-        search('st', 'Search keys, domains, kinds', state.stFilter, (v) => { state.stFilter = v; }),
-        h('span', { class: 'seg' }, ...['all', 'cookie', 'local', 'session'].map((a) => h('button', { class: state.stArea === a ? 'on' : '', onclick: () => { state.stArea = a; renderView(); } }, a))),
+        search('st', 'Search names, sites and kinds', state.stFilter, (v) => { state.stFilter = v; }),
+        group('Where', { all: 'All', cookie: 'Cookies', local: 'Local storage', session: 'Session storage' }, state.stArea, (a) => { state.stArea = a; renderView(); }),
         h('button', { onclick: () => { state.showValues = !state.showValues; renderView(); } }, state.showValues ? 'Hide values' : 'Show values'),
-        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(reload, 1500)) }, 'Refresh'),
-        h('span', { class: 'muted' }, `${list.length} entries`)),
-      entries.length ? h('table', {}, h('tr', {}, ...['area', 'name', 'domain / scope', 'kind', 'flags', 'expires / size', 'value'].map((t) => h('th', {}, t))), ...list.map(row))
-        : h('div', { class: 'empty' }, h('h2', {}, 'No storage yet'), h('p', {}, 'Reload the page while recording. Cookies (including HttpOnly ones) come from the cookies API; localStorage and sessionStorage come from the page.')),
-      h('p', { class: 'offline-note', style: 'margin-top:12px' }, h('b', {}, 'Values stay on this machine. '), 'They are masked on screen until you click show, masked in exports unless you allow it in settings, and never sent to an AI (only key names and kinds are).'));
+        h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(reload, 1500)) }, 'Read again')),
+      list.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['Name', 'What it is', 'Kept in', 'Notes', 'Goes away', 'Value'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...list.map(row)))
+        : h('p', { class: 'muted' }, entries.length ? 'Nothing here matches.' : 'Reload the page while recording to see its cookies and stored data.'),
+      h('p', { class: 'muted small' }, 'Values stay on this device. They are masked in exports unless you change that in Settings, and never sent to an AI.'));
   },
 
-  async history() {
+  async changes() {
     const revs = await load('getHistory');
-    const checkBtn = h('button', { onclick: (e) => runAction(e.currentTarget, 'checkpoint') }, 'Checkpoint now');
-    if (!revs.length) return h('div', { class: 'empty' }, h('h2', {}, 'No history yet'),
-      h('p', {}, 'SiteLore snapshots this site once it goes quiet (45 s without new traffic, at most every 10 minutes) and compares each snapshot with the previous one. The first snapshot is the baseline; later ones list what changed.'), checkBtn);
-    const all = revs.flatMap((r) => r.baseline ? [] : r.changes);
-    const nChange = all.filter((c) => c.type === 'change').length;
-    const last = revs.find((r) => !r.baseline && r.counts.change);
-    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
-    const byArea = {};
-    for (const c of all) byArea[c.area] = (byArea[c.area] || 0) + 1;
-    const keep = (c) => state.histFilter === 'all' || c.type === state.histFilter || c.area === 'baseline';
-    const AREA = { baseline: 'baseline', endpoints: 'endpoints', schema: 'fields', status: 'status', deploy: 'deploy', scripts: 'bundles', tech: 'tech', 'third-party': 'third party', headers: 'headers', storage: 'storage', findings: 'findings', risk: 'risk' };
+    const now = h('button', { onclick: (e) => runAction(e.currentTarget, 'checkpoint') }, 'Compare now');
+    if (!revs.length) return h('div', {}, h('h1', {}, 'Nothing to compare yet'),
+      h('p', {}, 'SiteLore notes how this site looks once it has been quiet for 45 seconds, and compares that with the time before. Later visits then show what changed.'), now);
+    const all = revs.flatMap((r) => (r.baseline ? [] : r.changes));
+    const changed = all.filter((c) => c.type === 'change').length;
+    const since = new Date(revs[revs.length - 1].ts).toLocaleDateString();
+    const AREA = { schema: 'fields', deploy: 'new version', scripts: 'scripts', tech: 'technologies', 'third-party': 'other companies', headers: 'headers' };
+    const item = (c) => h('li', {}, c.title, c.area === 'baseline' ? null : h('span', { class: 'muted' }, ` ${AREA[c.area] || c.area}`), ['high', 'medium'].includes(c.severity) ? h('span', { class: `sev-${c.severity}` }, ` ${SEVERITY_LABEL[c.severity]}`) : null,
+      c.detail ? h('div', { class: 'muted' }, c.detail) : null,
+      c.items?.length > 1 ? h('details', { 'data-k': `chg:${c.title}` }, h('summary', {}, `All ${c.items.length}`), h('pre', {}, c.items.join('\n'))) : null);
     return h('div', {},
-      h('div', { class: 'strip' },
-        cell('tracking', [['since', new Date(revs[revs.length - 1].ts).toLocaleDateString()], ['snapshots with changes', revs.length], ['last snapshot', timeAgo(revs[0].ts)]]),
-        cell('totals', [['changes', nChange], ['discoveries', all.length - nChange], ['last real change', last ? timeAgo(last.ts) : '—']]),
-        cell('by area', Object.entries(byArea).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a, n]) => [AREA[a] || a, n]))),
-      h('div', { class: 'toolbar' },
-        h('span', { class: 'seg' }, ...[['all', 'All'], ['change', 'Changes'], ['discovery', 'Discoveries']].map(([k, t]) =>
-          h('button', { class: state.histFilter === k ? 'on' : '', onclick: () => { state.histFilter = k; renderView(); } }, t))),
-        checkBtn,
-        h('span', { class: 'muted' }, '"Change" = something already known is now different. "Discovery" = seen for the first time (it may have existed before).')),
-      h('div', { class: 'timeline' }, ...revs.map((r) => {
-        const list = r.changes.filter(keep);
-        if (!list.length) return null;
-        return h('div', { class: `rev sev-line-${r.severity}` },
-          h('div', { class: 'rev-head' },
-            h('b', {}, new Date(r.ts).toLocaleString()), h('span', { class: 'muted' }, ` · ${timeAgo(r.ts)}`),
-            r.baseline ? h('span', { class: 'pill' }, 'baseline') : [
-              r.counts.change ? h('span', { class: 'pill auth' }, `${r.counts.change} change${r.counts.change > 1 ? 's' : ''}`) : null,
-              r.counts.discovery ? h('span', { class: 'pill' }, `${r.counts.discovery} discover${r.counts.discovery > 1 ? 'ies' : 'y'}`) : null]),
-          ...list.map((c) => h('div', { class: 'chg' },
-            h('span', { class: `sev-dot sev-${c.severity}`, title: c.severity }),
-            h('span', { class: 'pill' }, AREA[c.area] || c.area),
-            h('div', {}, h('b', {}, c.title), c.detail ? h('div', { class: 'muted' }, c.detail) : null,
-              c.items?.length > 1 ? h('details', {}, h('summary', { class: 'muted' }, `${c.items.length} items`), h('pre', {}, c.items.join('\n'))) : null))));
-      })));
-  },
-
-  async graphql() {
-    const g = await load('getGraphql');
-    const G = state.gql;
-    if (!g.endpoints.length && !g.schema) {
-      return h('div', { class: 'empty' }, h('h2', {}, 'No GraphQL seen yet'),
-        h('p', {}, 'When the site talks to a GraphQL API, its operations show up here: names, variables and the fields each one reads. SiteLore rebuilds the part of the schema the site uses from that traffic, and can ask the server for its full schema (introspection) when you click.'));
-    }
-    const firstParty = g.endpoints.filter((e) => e.firstParty);
-    if (!G.url || !g.endpoints.some((e) => e.url === G.url)) G.url = (firstParty[0] || g.endpoints[0])?.url || g.introspection?.url || '';
-    const schema = g.schema;
-    const by = new Map((schema?.types || []).map((t) => [t.name, t]));
-    const used = new Set(g.used);
-    const observed = schema?.source === 'observed';
-    const isUsed = (type, f) => observed || used.has(`${type}.${f}`);
-    const roots = [['Queries', schema?.queryType], ['Mutations', schema?.mutationType], ['Subscriptions', schema?.subscriptionType]].filter(([, n]) => n && by.get(n));
-    const rootNames = new Set(roots.map(([, n]) => n));
-    const select = (sel) => { G.sel = sel; G.builder = null; G.result = null; renderView(); };
-    const typeLink = (t) => { const b = baseType(t); return by.has(b) && !['SCALAR'].includes(by.get(b).kind) ? h('a', { href: '#', class: 'mono', onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: b }); } }, t) : h('span', { class: 'mono muted' }, t); };
-    const flag = (name) => (INTERESTING_FIELD.test(name) ? h('span', { class: 'gql-flag', title: 'Name suggests sensitive or privileged data' }, '◆') : null);
-
-    // --- toolbar strip
-    const fetchBtn = h('button', { class: g.introspection?.ok ? '' : 'primary', disabled: !G.url, onclick: async (e) => {
-      if (!confirm(`Send one introspection query to ${G.url}?\nIt asks the server for its full schema, with your cookies for that site. Only do this on sites you own or are allowed to test.`)) return;
-      const btn = e.currentTarget; btn.disabled = true;
-      try { const r = await send('gqlIntrospect', { origin: state.origin, url: G.url, headers: G.headers }); showProgress(1, 1, r.message); }
-      catch (err) { showProgress(1, 1, '⚠ ' + err.message); }
-      btn.disabled = false; reload();
-    } }, g.introspection?.ok ? 'Fetch schema again' : 'Fetch full schema (introspection)');
-    const stats = g.stats || { types: 0, queries: 0, mutations: 0, subscriptions: 0 };
-    const usedRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).filter((f) => isUsed(r, f.name)).length, 0);
-    const totalRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).length, 0);
-    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
-    const strip = h('div', { class: 'strip' },
-      cell('schema', [['source', !schema ? 'none yet' : observed ? 'rebuilt from traffic' : `introspection, ${timeAgo(g.introspection.fetchedAt)}`], ['types', stats.types], ['queries / mutations', `${stats.queries} / ${stats.mutations}`]]),
-      cell('the site uses', [['operations seen', g.operations.length], ['persisted (hash only)', g.operations.filter((o) => o.persisted).length], ...(observed ? [] : [['root fields used', `${usedRoot} of ${totalRoot}`]])]),
-      cell('endpoint', [['url', truncate(G.url.replace(/^https?:\/\//, ''), 38)], ['operations', g.endpoints.find((e) => e.url === G.url)?.operations ?? '—'], ['introspection', g.introspection ? (g.introspection.ok ? 'open' : 'refused') : 'not tried']]));
-    const toolbar = h('div', { class: 'toolbar' },
-      g.endpoints.length > 1 ? h('select', { onchange: (e) => { G.url = e.target.value; renderView(); } }, ...g.endpoints.map((e) => h('option', { value: e.url, selected: e.url === G.url }, `${e.url}${e.firstParty ? '' : ' (third-party)'}`))) : null,
-      fetchBtn,
-      schema ? h('button', { onclick: () => download(`${slug(state.origin)}.graphql`, `# ${observed ? 'Partial schema rebuilt by SiteLore from observed traffic (not authoritative)' : `Introspected by SiteLore from ${g.introspection.url}`}\n\n${toSDL(schema)}`, 'text/plain') }, 'Download SDL') : null,
-      g.introspection?.ok ? h('button', { onclick: async () => { await send('gqlForget', { origin: state.origin }); reload(); } }, 'Forget fetched schema') : null,
-      search('gql', 'Search fields and types', G.filter, (v) => { G.filter = v; }),
-      !observed && schema ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: G.unused, onchange: (e) => { G.unused = e.target.checked; renderView(); } }), ' unused only') : null);
-    const notes = [];
-    if (observed) notes.push(h('p', { class: 'muted' }, g.introspection?.lastError ? `Introspection was refused (${g.introspection.lastError}). ` : '', 'This schema is rebuilt from the queries the site sent and the shapes of the answers, so it only covers what the site uses. Type names come from __typename when the client asks for it; otherwise they are guessed and marked with “?”.'));
-    const headersBox = h('details', { class: 'gql-headers' }, h('summary', { class: 'muted' }, G.headers.trim() ? 'Extra request headers (set)' : 'Extra request headers (for APIs that need a token)'),
-      h('textarea', { rows: 3, placeholder: 'Authorization: Bearer …\nx-api-key: …', oninput: (e) => { G.headers = e.target.value; } }, G.headers),
-      h('div', { class: 'muted' }, 'Used for introspection and Run only. Kept in this tab, never stored or exported.'));
-
-    // --- left: root fields and types
-    const q = G.filter.toLowerCase();
-    const matches = (s) => !q || s.toLowerCase().includes(q);
-    const fieldItem = (rootName, f) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'field' && G.sel.type === rootName && G.sel.name === f.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: rootName, name: f.name }); } },
-      h('span', { class: `gql-dot ${isUsed(rootName, f.name) ? 'used' : 'unused'}`, title: isUsed(rootName, f.name) ? 'Used by the site' : 'Never used by the site' }), f.name, flag(f.name), f.deprecated ? h('span', { class: 'muted' }, ' (deprecated)') : null);
-    const left = h('div', { class: 'gql-left' },
-      ...roots.map(([label, rootName]) => {
-        const fields = (by.get(rootName).fields || []).filter((f) => matches(f.name) && (!G.unused || !isUsed(rootName, f.name))).sort((a, b) => a.name.localeCompare(b.name));
-        return fields.length ? h('div', {}, h('h4', {}, `${label} (${fields.length})`), ...fields.map((f) => fieldItem(rootName, f))) : null;
-      }),
-      (() => {
-        const types = (schema?.types || []).filter((t) => !rootNames.has(t.name) && t.kind !== 'SCALAR' && matches(t.name)).sort((a, b) => a.name.localeCompare(b.name));
-        return types.length ? h('div', {}, h('h4', {}, `Types (${types.length})`), ...types.slice(0, 400).map((t) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'type' && G.sel.name === t.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: t.name }); } },
-          h('span', { class: 'gql-kind' }, t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase().slice(0, 5)), t.name, t.inferred ? h('span', { class: 'muted' }, ' ?') : null, flag(t.name)))) : null;
-      })());
-
-    // --- right: detail / overview
-    let right;
-    const argsTable = (args) => (args?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Argument'), h('th', {}, 'Type'), h('th', {}, 'Default')), ...args.map((a) => h('tr', {}, h('td', { class: 'mono' }, a.name), h('td', {}, typeLink(a.type)), h('td', { class: 'mono muted' }, a.defaultValue ?? '')))) : null);
-    if (G.sel?.kind === 'field' && by.get(G.sel.type)?.fields?.some((f) => f.name === G.sel.name)) {
-      const f = by.get(G.sel.type).fields.find((x) => x.name === G.sel.name);
-      const opType = G.sel.type === schema.mutationType ? 'mutation' : G.sel.type === schema.subscriptionType ? 'subscription' : 'query';
-      const usedBy = g.operations.filter((o) => o.rootFields.includes(f.name) && o.type === opType);
-      right = h('div', {},
-        h('h3', { class: 'mono' }, `${f.name}${f.args?.length ? `(${f.args.map((a) => `${a.name}: ${a.type}`).join(', ')})` : ''}: `, typeLink(f.type)),
-        h('div', { class: 'chips' }, h('span', { class: 'pill' }, opType), h('span', { class: `pill ${isUsed(G.sel.type, f.name) ? 'feed' : 'tracker'}` }, isUsed(G.sel.type, f.name) ? 'used by the site' : 'never used by the site'), f.deprecated ? h('span', { class: 'pill' }, `deprecated${f.deprecated === true ? '' : ': ' + f.deprecated}`) : null),
-        f.description ? h('p', {}, f.description) : null,
-        argsTable(f.args),
-        usedBy.length ? h('p', { class: 'muted' }, 'Sent by: ', usedBy.map((o) => o.name).join(', ')) : null,
-        h('div', { class: 'toolbar' }, h('button', { class: 'primary', onclick: () => { try { G.builder = buildQuery(schema, G.sel.type, f.name, { depth: 2 }); G.builder.variables = JSON.stringify(G.builder.variables, null, 2); G.result = null; renderView(); } catch (err) { showProgress(1, 1, '⚠ ' + err.message); } } }, 'Build query')),
-        G.builder ? gqlBuilder(G, opType) : null);
-    } else if (G.sel?.kind === 'type' && by.get(G.sel.name)) {
-      const t = by.get(G.sel.name);
-      right = h('div', {},
-        h('h3', { class: 'mono' }, `${t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase()} ${t.name}`, t.interfaces?.length ? h('span', { class: 'muted' }, ` implements ${t.interfaces.join(' & ')}`) : null),
-        t.inferred ? h('p', { class: 'muted' }, 'Name guessed from the field name (the client did not ask for __typename).') : null,
-        t.description ? h('p', {}, t.description) : null,
-        t.fields?.length ? h('table', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Field'), h('th', {}, 'Type'), h('th', {}, 'Notes')),
-          ...t.fields.filter((f) => matches(f.name) || matches(t.name)).map((f) => h('tr', {},
-            h('td', {}, h('span', { class: `gql-dot ${isUsed(t.name, f.name) ? 'used' : 'unused'}`, title: isUsed(t.name, f.name) ? 'Used by the site' : 'Never used by the site' })),
-            h('td', { class: 'mono' }, f.name, f.args?.length ? h('span', { class: 'muted' }, `(${f.args.map((a) => `${a.name}: ${a.type}`).join(', ')})`) : null, flag(f.name)),
-            h('td', {}, typeLink(f.type)),
-            h('td', { class: 'muted' }, [f.deprecated ? `deprecated${f.deprecated === true ? '' : ': ' + f.deprecated}` : '', f.description || ''].filter(Boolean).join(' · '))))) : null,
-        t.inputFields?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Input field'), h('th', {}, 'Type'), h('th', {}, 'Default')), ...t.inputFields.map((f) => h('tr', {}, h('td', { class: 'mono' }, f.name), h('td', {}, typeLink(f.type)), h('td', { class: 'mono muted' }, f.defaultValue ?? '')))) : null,
-        t.enumValues?.length ? h('div', { class: 'chips' }, ...t.enumValues.map((v) => h('span', { class: 'pill mono', title: v.description || '' }, v.name + (v.deprecated ? ' (deprecated)' : '')))) : null,
-        t.possibleTypes?.length ? h('p', {}, 'One of: ', ...t.possibleTypes.flatMap((n, i) => [i ? ', ' : '', typeLink(n)])) : null);
-    } else {
-      const unused = observed ? [] : roots.flatMap(([, r]) => (by.get(r).fields || []).filter((f) => !isUsed(r, f.name)).map((f) => ({ r, f })));
-      const juicy = unused.filter(({ f }) => INTERESTING_FIELD.test(f.name));
-      right = h('div', {},
-        h('h3', {}, `Operations the site sends (${g.operations.length})`),
-        g.operations.length ? h('table', {}, h('tr', {}, ...['Type', 'Name', 'Root fields', 'Variables', 'Hits'].map((x) => h('th', {}, x))),
-          ...g.operations.map((o) => h('tr', {},
-            h('td', {}, h('span', { class: 'pill' }, o.type)),
-            h('td', { class: 'mono' }, o.name, o.persisted ? h('span', { class: 'muted', title: `sha256 ${o.hash}` }, ' (persisted)') : null),
-            h('td', { class: 'mono' }, ...o.rootFields.flatMap((f, i) => [i ? ', ' : '', schema && by.get(roots.find(([, r]) => r === (o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType))?.[1])?.fields?.some((x) => x.name === f)
-              ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType, name: f }); } }, f) : f])),
-            h('td', { class: 'mono muted' }, Object.entries(o.variables || {}).map(([k, v]) => `$${k}: ${v}`).join(', ')),
-            h('td', {}, o.hits)))) : h('p', { class: 'muted' }, 'No operations recorded yet. Use the site while recording.'),
-        !observed && schema ? h('div', {},
-          h('h3', {}, `Never used by the site (${unused.length} of ${totalRoot} root fields)`),
-          h('p', { class: 'muted' }, 'These operations exist on the server but the site’s UI never called them while you browsed: admin tools, old features, or things only some users see.'),
-          juicy.length ? h('p', {}, h('b', {}, 'Names worth a look: '), ...juicy.slice(0, 30).flatMap(({ r, f }, i) => [i ? ', ' : '', h('a', { href: '#', class: 'mono', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: r, name: f.name }); } }, f.name)])) : null,
-          h('div', { class: 'chips' }, ...unused.slice(0, 200).map(({ r, f }) => h('a', { href: '#', class: 'pill mono', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: r, name: f.name }); } }, `${r === schema.mutationType ? 'mutation ' : r === schema.subscriptionType ? 'subscription ' : ''}${f.name}`)))) : null);
-    }
-    return h('div', {}, strip, toolbar, headersBox, ...notes, schema ? h('div', { class: 'gql-wrap' }, left, h('div', { class: 'gql-right' }, right)) : right);
-  },
-
-  async sockets() {
-    const socks = state.endpoints.filter((e) => e.category === 'websocket').sort((a, b) => ((b.ws?.in || 0) + (b.ws?.out || 0)) - ((a.ws?.in || 0) + (a.ws?.out || 0)) || b.hits - a.hits);
-    const settings = await send('getSettings');
-    const enableBtn = h('button', { class: 'primary', onclick: async (e) => {
-      e.currentTarget.disabled = true;
-      await send('saveSettings', { patch: { wsCapture: true } });
-      showProgress(1, 1, 'WebSocket capture is on. Reload the site’s tabs (popup: Capture & reload) so it starts before the page opens its sockets.');
-      renderView();
-    } }, 'Turn on WebSocket capture');
-    const explain = h('p', { class: 'muted' }, 'Firefox lets extensions see only the WebSocket handshake, not the messages. WebSocket capture hooks WebSocket.prototype in captured pages (send, onmessage, addEventListener) and adds a read-only listener to each socket. It never changes or delays messages. It is off by default because it runs inside the page. Sockets opened inside web workers can’t be seen.');
-    if (!socks.length) return h('div', { class: 'empty' }, h('h2', {}, 'No sockets yet'), explain, settings.wsCapture ? h('p', {}, 'Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
-    const sel = socks.find((e) => e.id === state.wsSel) || socks[0];
-    state.wsSel = sel.id;
-    const w = sel.ws;
-    const list = h('div', { class: 'ws-list' }, ...socks.map((e) => h('button', { class: `ws-item${e.id === sel.id ? ' on' : ''}`, onclick: () => { state.wsSel = e.id; state.wsType = ''; renderView(); } },
-      h('div', { class: 'mono' }, truncate(e.template, 70)),
-      h('small', { class: 'muted' }, e.ws ? `${e.ws.in}⬇ ${e.ws.out}⬆ · ${Object.keys(e.ws.messages).length} message types · ${(e.ws.protos || []).join(', ')}` : `${e.hits} handshake${e.hits === 1 ? '' : 's'} · no messages captured`))));
-    if (!w) {
-      return h('div', { class: 'ws-wrap' }, list, h('div', {}, h('h3', {}, sel.template), explain, settings.wsCapture ? h('p', {}, 'Reload the page to record this socket’s messages.') : enableBtn));
-    }
-    const msgs = Object.values(w.messages).sort((a, b) => b.count - a.count);
-    const frames = await load('getWsFrames', { endpointId: sel.id, limit: 400 });
-    const q = state.wsFilter.toLowerCase();
-    const shown = frames.filter((f) => (state.wsDir === 'all' || f.dir === state.wsDir) && (!state.wsType || f.type === state.wsType) && (!q || (f.data || '').toLowerCase().includes(q) || (f.type || '').toLowerCase().includes(q)));
-    const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
-    return h('div', { class: 'ws-wrap' }, list, h('div', {},
-      h('div', { class: 'strip' },
-        cell('traffic', [['received', `${w.in} (${formatBytes(w.bytesIn)})`], ['sent', `${w.out} (${formatBytes(w.bytesOut)})`], ...(w.dropped ? [['counted only (busy)', w.dropped]] : [])]),
-        cell('socket', [['protocol', (w.protos || []).join(', ') || '—'], ['opened', sel.wsInfo?.opened ?? '—'], ['subprotocol', (sel.wsInfo?.protocols || []).join(', ') || '—']]),
-        cell('activity', [['first frame', timeAgo(w.firstFrame)], ['last frame', timeAgo(w.lastFrame)], ['closes', Object.entries(sel.wsInfo?.closes || {}).map(([c, n]) => `${c}×${n}`).join(' ') || '—']])),
-      h('h3', {}, `Message types (${msgs.length})`),
-      h('table', { class: 'ws-types' }, h('tr', {}, ...['', 'Type', 'Count', 'Shape'].map((t) => h('th', {}, t))),
-        ...msgs.map((m) => h('tr', { class: `clickable${state.wsType === m.type ? ' on' : ''}`, onclick: () => { state.wsType = state.wsType === m.type ? '' : m.type; renderView(); }, title: 'Filter the frame log by this type' },
-          h('td', { class: m.dir === 'in' ? 'ws-in' : 'ws-out' }, m.dir === 'in' ? '⬇' : '⬆'),
-          h('td', { class: 'mono' }, m.type),
-          h('td', {}, m.count),
-          h('td', { class: 'mono muted' }, m.schema ? truncate(sketch(m.schema, { maxDepth: 3, maxKeys: 14 }), 160) : '')))),
-      h('h3', {}, 'Frames'),
-      h('div', { class: 'toolbar' },
-        h('span', { class: 'seg' }, ...[['all', 'All'], ['in', '⬇ Received'], ['out', '⬆ Sent']].map(([k, t]) => h('button', { class: state.wsDir === k ? 'on' : '', onclick: () => { state.wsDir = k; renderView(); } }, t))),
-        search('ws', 'Search frame content', state.wsFilter, (v) => { state.wsFilter = v; }),
-        state.wsType ? h('button', { onclick: () => { state.wsType = ''; renderView(); } }, `Type: ${truncate(state.wsType, 30)} ✕`) : null,
-        h('span', { class: 'muted' }, `${shown.length} of the last ${frames.length}`)),
-      h('div', { class: 'ws-frames' }, ...shown.slice(0, 300).map((f) => h('div', { class: 'ws-frame', onclick: () => openFrame(f, sel) },
-        h('span', { class: f.dir === 'in' ? 'ws-in' : 'ws-out' }, f.dir === 'in' ? '⬇' : '⬆'),
-        h('span', { class: 'muted' }, new Date(f.ts).toLocaleTimeString()),
-        h('span', { class: 'mono ws-type' }, truncate(f.type || '', 40)),
-        h('span', { class: 'mono ws-data' }, f.data == null ? `(${f.binary || 'binary'}, ${formatBytes(f.size)})` : truncate(f.data, 220)),
-        h('span', { class: 'muted' }, formatBytes(f.size)))))));
-  },
-
-  async pages() {
-    const pages = await load('getPages');
-    if (!pages.length) return h('div', { class: 'empty' }, h('h2', {}, 'No pages yet'), h('p', {}, 'Pages appear here when you browse the site while recording.'));
-    return h('div', {}, ...pages.sort((a, b) => b.ts - a.ts).map((p) => h('details', { class: 'card', style: 'margin-bottom:8px', 'data-k': `page:${p.url}` },
-      h('summary', {}, h('b', {}, p.title || '(untitled)'), ' ', h('span', { class: 'mono muted' }, p.url)),
-      h('dl', { class: 'kv' },
-        h('dt', {}, 'Scripts'), h('dd', {}, (p.scripts || []).length),
-        h('dt', {}, 'Inline data'), h('dd', {}, (p.inlineKinds || []).join(', ') || '—'),
-        h('dt', {}, 'Feeds'), h('dd', {}, (p.feeds || []).map((f) => f.href).join('\n') || '—'),
-        h('dt', {}, 'Forms'), h('dd', {}, (p.forms || []).map((f) => `${f.method} ${f.action} [${f.fields.map((x) => x.name + (x.hidden ? '(hidden)' : '')).join(', ')}]`).join('\n') || '—'),
-        h('dt', {}, 'Hidden links'), h('dd', {}, (p.hiddenLinks || []).map((l) => l.href).join('\n') || '—'),
-        h('dt', {}, 'HTML comments'), h('dd', {}, (p.comments || []).join('\n---\n') || '—'),
-        h('dt', {}, 'Meta'), h('dd', {}, Object.entries(p.meta || {}).map(([k, v]) => `${k}: ${v}`).join('\n') || '—')))));
+      h('h1', {}, all.length ? `${changed} ${changed === 1 ? 'change' : 'changes'} since ${since}` : `No changes since ${since}`),
+      all.length > changed ? h('p', {}, `Also ${all.length - changed} seen for the first time. They may have been there before.`) : null,
+      h('div', { class: 'toolbar' }, group('Show', { all: 'All', change: 'Changes', discovery: 'Seen for the first time' }, state.histFilter, (k) => { state.histFilter = k; renderView(); }), now),
+      ...revs.flatMap((r) => {
+        const list = r.changes.filter((c) => state.histFilter === 'all' || c.type === state.histFilter || c.area === 'baseline');
+        return list.length ? [h('h2', {}, new Date(r.ts).toLocaleString(), h('span', { class: 'muted when' }, r.baseline ? ' first visit' : ` ${timeAgo(r.ts)}`)), h('ul', { class: 'changes' }, ...list.map(item))] : [];
+      }));
   },
 
   async ask() {
@@ -511,29 +244,265 @@ const views = {
   },
 };
 
-/** Stats strip over the (filtered) endpoint list: built locally, no AI. */
-function endpointStats(list) {
-  const count = (fn) => { const m = {}; for (const e of list) for (const k of [].concat(fn(e))) m[k] = (m[k] || 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]); };
-  const statusCls = {};
-  let hits = 0;
-  for (const e of list) {
-    hits += e.hits || 0;
-    for (const [code, n] of Object.entries(e.statuses || {})) { const c = /^\d/.test(code) ? code[0] + 'xx' : 'errors'; statusCls[c] = (statusCls[c] || 0) + n; }
+// ---------------------------------------------------------------- traffic
+/** A row of buttons of which one is on. */
+function group(label, options, current, pick) {
+  return h('div', { class: 'group', role: 'group', 'aria-label': label }, ...Object.entries(options).map(([k, text]) => h('button', { 'aria-pressed': String(k === current), 'data-k': `${label}:${k}`, onclick: () => pick(k) }, text)));
+}
+function toolbar(searchBox) {
+  return h('div', { class: 'toolbar' }, searchBox, group('Kind of traffic', KINDS, state.kind, (k) => go(`traffic/${k}`)));
+}
+const trafficSearch = (label) => search('ep', label, state.filter, (v) => { state.filter = v; });
+
+const OF_KIND = { api: new Set(['api', 'auth', 'feed', 'inline', 'structured-data']), trackers: new Set(['tracker', 'beacon']) };
+const GROUPS = 25;
+
+/** What came back, in a few words. Problems are the only thing in colour. */
+function outcome(endpoints) {
+  let failed = 0; let errors = 0; let answers = 0;
+  for (const e of endpoints) for (const [code, n] of Object.entries(e.statuses || {})) { answers += n; if (!/^\d/.test(code)) failed += n; else if (Number(code) >= 400) errors += n; }
+  if (failed || errors) return h('span', { class: 'bad' }, [failed && `${failed} failed`, errors && `${errors} ${errors === 1 ? 'error' : 'errors'}`].filter(Boolean).join(', '));
+  const messages = endpoints.reduce((n, e) => n + (e.ws ? e.ws.in + e.ws.out : 0), 0);
+  if (messages) return `${messages.toLocaleString()} ${messages === 1 ? 'message' : 'messages'}`;
+  return answers ? 'OK' : h('span', { class: 'muted' }, endpoints.some((e) => e.hits || e.sources.includes('websocket')) ? '' : 'never used');
+}
+
+/** Every address the site talks to, grouped by the start of its path. */
+function addressesView() {
+  const q = state.filter.toLowerCase();
+  const list = state.endpoints
+    .filter((e) => !OF_KIND[state.kind] || OF_KIND[state.kind].has(e.category))
+    .filter((e) => !q || `${e.method} ${e.template} ${e.category} ${e.ai?.purpose || ''} ${e.schema ? keyPaths(e.schema).join(' ') : ''}`.toLowerCase().includes(q));
+  const groups = new Map();
+  for (const e of list) { const k = groupKey(e); groups.set(k, [...(groups.get(k) || []), e]); }
+  const hits = (eps) => eps.reduce((n, e) => n + e.hits, 0);
+  const sorted = [...groups].map(([key, eps]) => ({ key, eps: eps.sort((a, b) => b.hits - a.hits), hits: hits(eps) })).sort((a, b) => b.hits - a.hits || a.key.localeCompare(b.key));
+  const all = state.open.has('groups') || !!q;
+  const link = (e, label) => h('button', { class: 'link mono', onclick: () => openEndpoint(e) }, label);
+  const single = (e) => h('tr', {}, h('td', {}, link(e, e.template), e.ai?.purpose ? h('div', { class: 'muted' }, truncate(e.ai.purpose, 140)) : null), h('td', {}, e.method), h('td', {}, 1), h('td', {}, e.hits.toLocaleString()), h('td', {}, outcome([e])));
+  const several = ({ key, eps, hits: n }) => {
+    const id = `grp:${key}`;
+    const open = q ? !state.open.has(`closed:${id}`) : state.open.has(id);
+    const toggle = () => { const k = q ? `closed:${id}` : id; if (!state.open.delete(k)) state.open.add(k); renderView(); };
+    return [h('tr', {}, h('td', {}, h('button', { class: 'link mono', 'aria-expanded': String(open), 'data-k': id, onclick: toggle }, key)), h('td', {}, [...new Set(eps.map((e) => e.method))].join(', ')), h('td', {}, eps.length), h('td', {}, n.toLocaleString()), h('td', {}, outcome(eps))),
+      ...(open ? eps.map((e) => h('tr', { class: 'sub' }, h('td', {}, link(e, e.template), e.ai?.purpose ? h('div', { class: 'muted' }, truncate(e.ai.purpose, 140)) : null), h('td', {}, e.method), h('td', { class: 'muted' }, e.category), h('td', {}, e.hits.toLocaleString()), h('td', {}, outcome([e])))) : [])];
+  };
+  const what = { api: 'data ', trackers: 'tracking ' }[state.kind] || '';
+  const total = state.endpoints.length;
+  return h('div', {}, h('h1', {}, `${list.length.toLocaleString()} ${what}${list.length === 1 ? 'address' : 'addresses'}${q ? ` of ${total.toLocaleString()} match` : ' this site talks to'}`),
+    toolbar(trafficSearch('Search addresses, fields and notes')),
+    list.length ? h('table', { class: 'traffic' }, h('thead', {}, h('tr', {}, ...['Address', 'Method', 'Endpoints', 'Requests', 'Result'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, ...(all ? sorted : sorted.slice(0, GROUPS)).flatMap((g) => (g.eps.length === 1 ? [single(g.eps[0])] : several(g)))))
+      : h('p', { class: 'muted' }, total ? 'Nothing here matches.' : 'Nothing recorded yet. Reload the site while recording.'),
+    !all && sorted.length > GROUPS ? h('p', {}, h('button', { class: 'link', onclick: () => { state.open.add('groups'); renderView(); } }, `Show the other ${sorted.length - GROUPS} addresses`)) : null);
+}
+
+async function requestsView() {
+  const reqs = await load('getRequests', { limit: 2000 });
+  const q = state.filter.toLowerCase();
+  const list = reqs.filter((r) => !q || `${r.method} ${r.url} ${r.category} ${r.status} ${r.error || ''} ${r.host}`.toLowerCase().includes(q));
+  const shown = list.slice(0, 1500);
+  return h('div', {}, h('h1', {}, q ? `${list.length.toLocaleString()} of the last ${reqs.length.toLocaleString()} requests match` : `The last ${reqs.length.toLocaleString()} requests`),
+    toolbar(trafficSearch('Search address, kind or status')),
+    h('p', { class: 'muted' }, shown.length < list.length ? 'The newest 1,500 are listed. ' : '', 'This list stays still while you read it. ', h('button', { class: 'link', onclick: () => refresh() }, 'Show new requests')),
+    h('table', {}, h('thead', {}, h('tr', {}, ...['Time', 'Method', 'Address', 'Kind', 'Result', 'Size', 'Took'].map((t) => h('th', { scope: 'col' }, t)))),
+      h('tbody', {}, ...shown.map((r) => {
+        const ep = r.endpointId && state.endpoints.find((x) => x.id === r.endpointId);
+        const bad = r.error || r.status >= 400;
+        return h('tr', { class: ep ? 'click' : '', onclick: ep ? () => openEndpoint(ep) : null },
+          h('td', { class: 'muted' }, new Date(r.ts).toLocaleTimeString()), h('td', {}, r.method),
+          h('td', { class: 'url' }, truncate(r.url, 160), r.redirects ? h('span', { class: 'muted' }, ` after ${r.redirects.length} ${r.redirects.length === 1 ? 'redirect' : 'redirects'}`) : null),
+          h('td', { class: 'muted' }, r.category), h('td', { class: bad ? 'bad' : '' }, r.error || r.status || ''),
+          h('td', {}, r.fromCache ? 'cached' : formatBytes(r.size)), h('td', {}, r.duration == null ? '' : `${r.duration} ms`));
+      }))));
+}
+
+async function pagesView() {
+  const q = state.filter.toLowerCase();
+  const pages = (await load('getPages')).filter((p) => !q || `${p.title} ${p.url}`.toLowerCase().includes(q)).sort((a, b) => b.ts - a.ts);
+  const lines = (list) => (list || []).join('\n');
+  const facts = (p) => [
+    ['Scripts', (p.scripts || []).length || ''], ['Data in the page', (p.inlineKinds || []).join(', ')], ['Feeds', lines((p.feeds || []).map((f) => f.href))],
+    ['Forms', lines((p.forms || []).map((f) => `${f.method} ${f.action} (${f.fields.map((x) => x.name + (x.hidden ? ', hidden' : '')).join('; ')})`))],
+    ['Hidden links', lines((p.hiddenLinks || []).map((l) => l.href))], ['Comments in the code', lines(p.comments)], ['Meta', lines(Object.entries(p.meta || {}).map(([k, v]) => `${k}: ${v}`))],
+  ].filter(([, v]) => v !== '');
+  return h('div', {}, h('h1', {}, pages.length || q ? `${pages.length} ${pages.length === 1 ? 'page' : 'pages'} you opened` : 'No pages yet'), toolbar(trafficSearch('Search titles and addresses')),
+    pages.length ? h('div', { class: 'rows' }, ...pages.map((p) => h('details', { 'data-k': `page:${p.url}` },
+      h('summary', {}, p.title || 'No title', ' ', h('span', { class: 'mono muted' }, p.url)),
+      h('div', { class: 'body' }, h('dl', {}, ...facts(p).flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: 'pre' }, v)]))))))
+      : h('p', { class: 'muted' }, q ? 'Nothing here matches.' : 'Pages appear here when you browse the site while recording.'));
+}
+
+async function graphqlView() {
+  const g = await load('getGraphql');
+  const G = state.gql;
+  if (!g.endpoints.length && !g.schema) {
+    return h('div', {}, h('h1', {}, 'No GraphQL seen yet'), toolbar(null),
+      h('p', {}, 'When the site talks to a GraphQL API, its operations show up here: names, variables and the fields each one reads. SiteLore rebuilds the part of the schema the site uses from that traffic, and can ask the server for its full schema (introspection) when you click.'));
   }
-  const cell = (title, rows) => h('div', { class: 'cell' }, h('h4', {}, title), ...rows.slice(0, 6).map(([k, v]) => h('div', { class: 'kv2' }, h('span', {}, k), h('b', {}, v))));
-  return h('div', { class: 'strip' },
-    cell('totals', [['endpoints', list.length], ['total hits', hits], ['with json schema', list.filter((e) => e.schema).length], ['third-party', list.filter((e) => e.thirdParty).length], ['ai-explained', list.filter((e) => e.ai).length]]),
-    cell('by category', count((e) => e.category)),
-    cell('by method', count((e) => e.method)),
-    cell('by source', count((e) => e.sources)),
-    cell('responses', Object.entries(statusCls).sort()),
-    cell('auth seen', count((e) => (e.auth?.length ? e.auth : ['none']))));
+  const firstParty = g.endpoints.filter((e) => e.firstParty);
+  if (!G.url || !g.endpoints.some((e) => e.url === G.url)) G.url = (firstParty[0] || g.endpoints[0])?.url || g.introspection?.url || '';
+  const schema = g.schema;
+  const by = new Map((schema?.types || []).map((t) => [t.name, t]));
+  const used = new Set(g.used);
+  const observed = schema?.source === 'observed';
+  const isUsed = (type, f) => observed || used.has(`${type}.${f}`);
+  const roots = [['Queries', schema?.queryType], ['Mutations', schema?.mutationType], ['Subscriptions', schema?.subscriptionType]].filter(([, n]) => n && by.get(n));
+  const rootNames = new Set(roots.map(([, n]) => n));
+  const select = (sel) => { G.sel = sel; G.builder = null; G.result = null; renderView(); };
+  const typeLink = (t) => { const b = baseType(t); return by.has(b) && !['SCALAR'].includes(by.get(b).kind) ? h('a', { href: '#', class: 'mono', onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: b }); } }, t) : h('span', { class: 'mono muted' }, t); };
+  const flag = (name) => (INTERESTING_FIELD.test(name) ? h('span', { class: 'gql-flag', title: 'The name suggests sensitive or privileged data' }, 'sensitive?') : null);
+
+  // --- toolbar strip
+  const fetchBtn = h('button', { class: g.introspection?.ok ? '' : 'primary', disabled: !G.url, onclick: async (e) => {
+    if (!confirm(`Send one introspection query to ${G.url}?\nIt asks the server for its full schema, with your cookies for that site. Only do this on sites you own or are allowed to test.`)) return;
+    const btn = e.currentTarget; btn.disabled = true;
+    try { const r = await send('gqlIntrospect', { origin: state.origin, url: G.url, headers: G.headers }); showProgress(1, 1, r.message); }
+    catch (err) { showProgress(1, 1, '⚠ ' + err.message); }
+    btn.disabled = false; reload();
+  } }, g.introspection?.ok ? 'Fetch schema again' : 'Fetch full schema (introspection)');
+  const stats = g.stats || { types: 0, queries: 0, mutations: 0, subscriptions: 0 };
+  const usedRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).filter((f) => isUsed(r, f.name)).length, 0);
+  const totalRoot = roots.reduce((n, [, r]) => n + (by.get(r).fields || []).length, 0);
+  const line = [
+    !schema ? 'No schema yet.' : observed ? `The schema is rebuilt from traffic: ${stats.types} types.` : `The server gave its full schema ${timeAgo(g.introspection.fetchedAt)}: ${stats.types} types, ${stats.queries} queries and ${stats.mutations} mutations. The site uses ${usedRoot} of its ${totalRoot} operations.`,
+    g.introspection && !g.introspection.ok ? 'It refused to give its full schema.' : ''].filter(Boolean).join(' ');
+  const actions = h('div', { class: 'toolbar' },
+    g.endpoints.length > 1 ? h('select', { onchange: (e) => { G.url = e.target.value; renderView(); } }, ...g.endpoints.map((e) => h('option', { value: e.url, selected: e.url === G.url }, `${e.url}${e.firstParty ? '' : ' (third-party)'}`))) : null,
+    fetchBtn,
+    schema ? h('button', { onclick: () => download(`${slug(state.origin)}.graphql`, `# ${observed ? 'Partial schema rebuilt by SiteLore from observed traffic (not authoritative)' : `Introspected by SiteLore from ${g.introspection.url}`}\n\n${toSDL(schema)}`, 'text/plain') }, 'Download schema') : null,
+    g.introspection?.ok ? h('button', { onclick: async () => { await send('gqlForget', { origin: state.origin }); reload(); } }, 'Forget fetched schema') : null,
+    !observed && schema ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: G.unused, onchange: (e) => { G.unused = e.target.checked; renderView(); } }), 'Only those the site never used') : null);
+  const notes = [];
+  if (observed) notes.push(h('p', { class: 'muted' }, g.introspection?.lastError ? `Introspection was refused (${g.introspection.lastError}). ` : '', 'This schema is rebuilt from the queries the site sent and the shapes of the answers, so it only covers what the site uses. Type names come from __typename when the client asks for it; otherwise they are guessed and marked with “?”.'));
+  const headersBox = h('details', { class: 'gql-headers' }, h('summary', { class: 'muted' }, G.headers.trim() ? 'Extra request headers (set)' : 'Extra request headers (for APIs that need a token)'),
+    h('textarea', { rows: 3, placeholder: 'Authorization: Bearer …\nx-api-key: …', oninput: (e) => { G.headers = e.target.value; } }, G.headers),
+    h('div', { class: 'muted' }, 'Used for introspection and Run only. Kept in this tab, never stored or exported.'));
+
+  // --- left: root fields and types
+  const q = G.filter.toLowerCase();
+  const matches = (s) => !q || s.toLowerCase().includes(q);
+  const fieldItem = (rootName, f) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'field' && G.sel.type === rootName && G.sel.name === f.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: rootName, name: f.name }); } },
+    h('span', { class: `gql-dot ${isUsed(rootName, f.name) ? 'used' : 'unused'}`, title: isUsed(rootName, f.name) ? 'Used by the site' : 'Never used by the site' }), f.name, flag(f.name), f.deprecated ? h('span', { class: 'muted' }, ' (deprecated)') : null);
+  const left = h('div', { class: 'gql-left' },
+    ...roots.map(([label, rootName]) => {
+      const fields = (by.get(rootName).fields || []).filter((f) => matches(f.name) && (!G.unused || !isUsed(rootName, f.name))).sort((a, b) => a.name.localeCompare(b.name));
+      return fields.length ? h('div', {}, h('h4', {}, `${label} (${fields.length})`), ...fields.map((f) => fieldItem(rootName, f))) : null;
+    }),
+    (() => {
+      const types = (schema?.types || []).filter((t) => !rootNames.has(t.name) && t.kind !== 'SCALAR' && matches(t.name)).sort((a, b) => a.name.localeCompare(b.name));
+      return types.length ? h('div', {}, h('h4', {}, `Types (${types.length})`), ...types.slice(0, 400).map((t) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'type' && G.sel.name === t.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: t.name }); } },
+        h('span', { class: 'gql-kind' }, t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase().slice(0, 5)), t.name, t.inferred ? h('span', { class: 'muted' }, ' ?') : null, flag(t.name)))) : null;
+    })());
+
+  // --- right: detail / overview
+  let right;
+  const argsTable = (args) => (args?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Argument'), h('th', {}, 'Type'), h('th', {}, 'Default')), ...args.map((a) => h('tr', {}, h('td', { class: 'mono' }, a.name), h('td', {}, typeLink(a.type)), h('td', { class: 'mono muted' }, a.defaultValue ?? '')))) : null);
+  if (G.sel?.kind === 'field' && by.get(G.sel.type)?.fields?.some((f) => f.name === G.sel.name)) {
+    const f = by.get(G.sel.type).fields.find((x) => x.name === G.sel.name);
+    const opType = G.sel.type === schema.mutationType ? 'mutation' : G.sel.type === schema.subscriptionType ? 'subscription' : 'query';
+    const usedBy = g.operations.filter((o) => o.rootFields.includes(f.name) && o.type === opType);
+    right = h('div', {},
+      h('h3', { class: 'mono' }, `${f.name}${f.args?.length ? `(${f.args.map((a) => `${a.name}: ${a.type}`).join(', ')})` : ''}: `, typeLink(f.type)),
+      h('div', { class: 'chips' }, h('span', { class: 'pill' }, opType), h('span', { class: 'pill' }, isUsed(G.sel.type, f.name) ? 'used by the site' : 'never used by the site'), f.deprecated ? h('span', { class: 'pill' }, `deprecated${f.deprecated === true ? '' : ': ' + f.deprecated}`) : null),
+      f.description ? h('p', {}, f.description) : null,
+      argsTable(f.args),
+      usedBy.length ? h('p', { class: 'muted' }, 'Sent by: ', usedBy.map((o) => o.name).join(', ')) : null,
+      h('div', { class: 'toolbar' }, h('button', { class: 'primary', onclick: () => { try { G.builder = buildQuery(schema, G.sel.type, f.name, { depth: 2 }); G.builder.variables = JSON.stringify(G.builder.variables, null, 2); G.result = null; renderView(); } catch (err) { showProgress(1, 1, '⚠ ' + err.message); } } }, 'Build query')),
+      G.builder ? gqlBuilder(G, opType) : null);
+  } else if (G.sel?.kind === 'type' && by.get(G.sel.name)) {
+    const t = by.get(G.sel.name);
+    right = h('div', {},
+      h('h3', { class: 'mono' }, `${t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase()} ${t.name}`, t.interfaces?.length ? h('span', { class: 'muted' }, ` implements ${t.interfaces.join(' & ')}`) : null),
+      t.inferred ? h('p', { class: 'muted' }, 'Name guessed from the field name (the client did not ask for __typename).') : null,
+      t.description ? h('p', {}, t.description) : null,
+      t.fields?.length ? h('table', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Field'), h('th', {}, 'Type'), h('th', {}, 'Notes')),
+        ...t.fields.filter((f) => matches(f.name) || matches(t.name)).map((f) => h('tr', {},
+          h('td', {}, h('span', { class: `gql-dot ${isUsed(t.name, f.name) ? 'used' : 'unused'}`, title: isUsed(t.name, f.name) ? 'Used by the site' : 'Never used by the site' })),
+          h('td', { class: 'mono' }, f.name, f.args?.length ? h('span', { class: 'muted' }, `(${f.args.map((a) => `${a.name}: ${a.type}`).join(', ')})`) : null, flag(f.name)),
+          h('td', {}, typeLink(f.type)),
+          h('td', { class: 'muted' }, [f.deprecated ? `deprecated${f.deprecated === true ? '' : ': ' + f.deprecated}` : '', f.description || ''].filter(Boolean).join(' · '))))) : null,
+      t.inputFields?.length ? h('table', {}, h('tr', {}, h('th', {}, 'Input field'), h('th', {}, 'Type'), h('th', {}, 'Default')), ...t.inputFields.map((f) => h('tr', {}, h('td', { class: 'mono' }, f.name), h('td', {}, typeLink(f.type)), h('td', { class: 'mono muted' }, f.defaultValue ?? '')))) : null,
+      t.enumValues?.length ? h('div', { class: 'chips' }, ...t.enumValues.map((v) => h('span', { class: 'pill mono', title: v.description || '' }, v.name + (v.deprecated ? ' (deprecated)' : '')))) : null,
+      t.possibleTypes?.length ? h('p', {}, 'One of: ', ...t.possibleTypes.flatMap((n, i) => [i ? ', ' : '', typeLink(n)])) : null);
+  } else {
+    const unused = observed ? [] : roots.flatMap(([, r]) => (by.get(r).fields || []).filter((f) => !isUsed(r, f.name)).map((f) => ({ r, f })));
+    const juicy = unused.filter(({ f }) => INTERESTING_FIELD.test(f.name));
+    right = h('div', {},
+      h('h3', {}, `Operations the site sends (${g.operations.length})`),
+      g.operations.length ? h('table', {}, h('tr', {}, ...['Type', 'Name', 'Root fields', 'Variables', 'Hits'].map((x) => h('th', {}, x))),
+        ...g.operations.map((o) => h('tr', {},
+          h('td', {}, h('span', { class: 'pill' }, o.type)),
+          h('td', { class: 'mono' }, o.name, o.persisted ? h('span', { class: 'muted', title: `sha256 ${o.hash}` }, ' (persisted)') : null),
+          h('td', { class: 'mono' }, ...o.rootFields.flatMap((f, i) => [i ? ', ' : '', schema && by.get(roots.find(([, r]) => r === (o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType))?.[1])?.fields?.some((x) => x.name === f)
+            ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: o.type === 'mutation' ? schema.mutationType : o.type === 'subscription' ? schema.subscriptionType : schema.queryType, name: f }); } }, f) : f])),
+          h('td', { class: 'mono muted' }, Object.entries(o.variables || {}).map(([k, v]) => `$${k}: ${v}`).join(', ')),
+          h('td', {}, o.hits)))) : h('p', { class: 'muted' }, 'No operations recorded yet. Use the site while recording.'),
+      !observed && schema ? h('div', {},
+        h('h3', {}, `Never used by the site (${unused.length} of ${totalRoot} root fields)`),
+        h('p', { class: 'muted' }, 'These operations exist on the server but the site’s UI never called them while you browsed: admin tools, old features, or things only some users see.'),
+        juicy.length ? h('p', {}, h('b', {}, 'Names worth a look: '), ...juicy.slice(0, 30).flatMap(({ r, f }, i) => [i ? ', ' : '', h('a', { href: '#', class: 'mono', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: r, name: f.name }); } }, f.name)])) : null,
+        h('div', { class: 'chips' }, ...unused.slice(0, 200).map(({ r, f }) => h('a', { href: '#', class: 'pill mono', onclick: (e) => { e.preventDefault(); select({ kind: 'field', type: r, name: f.name }); } }, `${r === schema.mutationType ? 'mutation ' : r === schema.subscriptionType ? 'subscription ' : ''}${f.name}`)))) : null);
+  }
+  return h('div', {}, h('h1', {}, `${g.operations.length} GraphQL ${g.operations.length === 1 ? 'operation' : 'operations'}`),
+    toolbar(search('gql', 'Search fields and types', G.filter, (v) => { G.filter = v; })),
+    h('p', { class: 'mono' }, G.url), h('p', {}, line), actions, headersBox, ...notes, schema ? h('div', { class: 'gql-wrap' }, left, h('div', { class: 'gql-right' }, right)) : right);
+}
+
+async function liveView() {
+  const socks = state.endpoints.filter((e) => e.category === 'websocket').sort((a, b) => ((b.ws?.in || 0) + (b.ws?.out || 0)) - ((a.ws?.in || 0) + (a.ws?.out || 0)) || b.hits - a.hits);
+  const settings = await send('getSettings');
+  const enableBtn = h('button', { class: 'primary', onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    await send('saveSettings', { patch: { wsCapture: true } });
+    showProgress(1, 1, 'Live messages are recorded from now on. Reload the site’s tabs so it starts before the page connects.');
+    renderView();
+  } }, 'Record live messages');
+  const explain = h('p', { class: 'muted' }, 'Chats, live prices and notifications use WebSockets. Firefox shows extensions only that a connection opened, so reading the messages needs a read-only script inside the recorded pages. It is off by default and never changes or delays a message. Connections opened by web workers cannot be seen.');
+  const top = h('h1', {}, socks.length ? `${socks.length} live ${socks.length === 1 ? 'connection' : 'connections'}` : 'No live connections yet');
+  if (!socks.length) return h('div', {}, top, toolbar(null), explain, settings.wsCapture ? h('p', {}, 'Reload the page and use the live parts of the site (chat, prices, notifications).') : enableBtn);
+  const sel = socks.find((e) => e.id === state.wsSel) || socks[0];
+  state.wsSel = sel.id;
+  const w = sel.ws;
+  const list = h('div', { class: 'ws-list' }, ...socks.map((e) => h('button', { class: `ws-item${e.id === sel.id ? ' on' : ''}`, onclick: () => { state.wsSel = e.id; state.wsType = ''; renderView(); } },
+    h('div', { class: 'mono' }, truncate(e.template, 70)),
+    h('small', { class: 'muted' }, e.ws ? `${e.ws.in} received, ${e.ws.out} sent` : `opened ${e.hits} ${e.hits === 1 ? 'time' : 'times'}, no messages recorded`))));
+  if (!w) {
+    return h('div', {}, top, toolbar(null), h('div', { class: 'ws-wrap' }, list, h('div', {}, h('h3', {}, sel.template), explain, settings.wsCapture ? h('p', {}, 'Reload the page to record its messages.') : enableBtn)));
+  }
+  const msgs = Object.values(w.messages).sort((a, b) => b.count - a.count);
+  const frames = await load('getWsFrames', { endpointId: sel.id, limit: 400 });
+  const q = state.wsFilter.toLowerCase();
+  const shown = frames.filter((f) => (state.wsDir === 'all' || f.dir === state.wsDir) && (!state.wsType || f.type === state.wsType) && (!q || (f.data || '').toLowerCase().includes(q) || (f.type || '').toLowerCase().includes(q)));
+  const closes = Object.entries(sel.wsInfo?.closes || {}).map(([c, n]) => `${c} (${n}×)`).join(', ');
+  const facts = [`${w.in.toLocaleString()} received (${formatBytes(w.bytesIn)}), ${w.out.toLocaleString()} sent (${formatBytes(w.bytesOut)}), last one ${timeAgo(w.lastFrame)}.`,
+    w.protos?.length ? `Protocol: ${[...w.protos, ...(sel.wsInfo?.protocols || [])].join(', ')}.` : '', closes ? `Closed with code ${closes}.` : '', w.dropped ? `${w.dropped} more were only counted, because the connection was busy.` : ''].filter(Boolean).join(' ');
+  return h('div', {}, top, toolbar(search('ws', 'Search messages', state.wsFilter, (v) => { state.wsFilter = v; })), h('div', { class: 'ws-wrap' }, list, h('div', {},
+    h('p', {}, facts),
+    h('h2', {}, `${msgs.length} ${msgs.length === 1 ? 'kind' : 'kinds'} of message`),
+    h('table', { class: 'ws-types' }, h('tr', {}, ...['Direction', 'Type', 'Count', 'Fields'].map((t) => h('th', {}, t))),
+      ...msgs.map((m) => h('tr', { class: `click${state.wsType === m.type ? ' on' : ''}`, onclick: () => { state.wsType = state.wsType === m.type ? '' : m.type; renderView(); }, title: 'Show only messages of this type' },
+        h('td', { class: 'muted' }, m.dir === 'in' ? 'received' : 'sent'),
+        h('td', { class: 'mono' }, m.type),
+        h('td', {}, m.count),
+        h('td', { class: 'mono muted' }, m.schema ? truncate(sketch(m.schema, { maxDepth: 3, maxKeys: 14 }), 160) : '')))),
+    h('h2', {}, 'Messages'),
+    h('div', { class: 'toolbar' },
+      group('Direction', { all: 'All', in: 'Received', out: 'Sent' }, state.wsDir, (k) => { state.wsDir = k; renderView(); }),
+      state.wsType ? h('button', { onclick: () => { state.wsType = ''; renderView(); } }, `All types, not only ${truncate(state.wsType, 30)}`) : null,
+      h('span', { class: 'muted' }, `${shown.length} of the last ${frames.length}`)),
+    h('div', { class: 'ws-frames' }, ...shown.slice(0, 300).map((f) => h('div', { class: 'ws-frame', onclick: () => openFrame(f, sel) },
+      h('span', { class: 'muted' }, f.dir === 'in' ? 'received' : 'sent'),
+      h('span', { class: 'muted' }, new Date(f.ts).toLocaleTimeString()),
+      h('span', { class: 'mono ws-type' }, truncate(f.type || '', 40)),
+      h('span', { class: 'mono ws-data' }, f.data == null ? `(${f.binary || 'binary'}, ${formatBytes(f.size)})` : truncate(f.data, 220)),
+      h('span', { class: 'muted' }, formatBytes(f.size))))))));
 }
 
 function openTech(name, t) {
   fill($('drawerBody'), 
     h('h2', {}, logo(name), ` ${name}${t.version ? ' ' + t.version : ''}`),
-    h('div', { class: 'chips' }, ...(t.cats || [t.kind]).map((c) => h('span', { class: 'pill' }, c)), t.oss ? h('span', { class: 'pill ok' }, 'open source') : null,
+    h('div', { class: 'chips' }, ...(t.cats || [t.kind]).map((c) => h('span', { class: 'pill' }, c)), t.oss ? h('span', { class: 'pill' }, 'open source') : null,
       h('span', { class: 'pill' }, t.source === 'webappanalyzer' ? 'webappanalyzer rule' : 'built-in rule')),
     t.description ? h('p', {}, t.description) : null,
     h('dl', { class: 'kv' },
@@ -575,10 +544,10 @@ let renderSeq = 0;
 let shown = '';
 async function renderView() {
   const seq = ++renderSeq;
-  const name = state.tab;
+  const name = here();
   document.querySelectorAll('#tabs a').forEach((a) => { if (a.dataset.tab === state.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   let node;
-  try { node = state.origin ? await views[name]() : emptyState(); }
+  try { node = state.origin ? await views[state.tab]() : emptyState(); }
   catch (e) {
     console.error(e);
     node = h('div', { class: 'empty' }, h('p', {}, h('b', { class: 'bad' }, 'This view could not be shown. '), e.message), h('button', { onclick: () => refresh() }, 'Try again'));
@@ -601,7 +570,7 @@ async function openEndpoint(e) {
   const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
   fill(body, 
     h('h2', {}, `${e.method} ${e.template}`),
-    h('div', { class: 'chips' }, h('span', { class: `pill ${e.category}` }, e.category), ...e.sources.map((s) => h('span', { class: 'pill' }, s)), ...(e.auth || []).map((a) => h('span', { class: 'pill auth' }, 'auth: ' + a))),
+    h('div', { class: 'chips' }, h('span', { class: 'pill' }, e.category), ...e.sources.map((s) => h('span', { class: 'pill' }, s)), ...(e.auth || []).map((a) => h('span', { class: 'pill' }, 'auth: ' + a))),
     e.ai ? h('div', { class: 'ai' },
       h('b', {}, 'AI: '), e.ai.purpose || '',
       e.ai.ui_feature ? h('div', {}, h('b', {}, 'UI feature: '), e.ai.ui_feature) : null,
@@ -618,8 +587,8 @@ async function openEndpoint(e) {
       h('dt', {}, 'Seen on pages'), h('dd', {}, (e.pages || []).join('\n') || '—'),
       h('dt', {}, 'Examples'), h('dd', { class: 'mono' }, e.examples.join('\n') || '—'),
       h('dt', {}, 'First / last'), h('dd', {}, `${timeAgo(e.firstSeen)} / ${timeAgo(e.lastSeen)}`)),
-    e.reqSchema ? h('div', {}, h('h3', {}, 'Request schema'), h('pre', {}, sketch(e.reqSchema, { examples: true }))) : null,
-    e.schema ? h('div', {}, h('h3', {}, 'Response schema (compact, as sent to the AI)'), h('pre', {}, sketch(e.schema, { examples: true }))) : null,
+    e.reqSchema ? h('div', {}, h('h3', {}, 'Fields sent'), h('pre', {}, sketch(e.reqSchema, { examples: true }))) : null,
+    e.schema ? h('div', {}, h('h3', {}, 'Fields in the answer'), h('pre', {}, sketch(e.schema, { examples: true }))) : null,
     ...samples.sort((a, b) => b.ts - a.ts).map((s, i) => h('details', { open: i === 0 },
       h('summary', {}, `Sample · ${s.status ?? ''} · ${new Date(s.ts).toLocaleString()}${s.truncated ? ' · truncated' : ''}`),
       s.requestBody ? h('div', {}, h('div', { class: 'muted' }, 'Request body'), h('pre', {}, pretty(s.requestBody))) : null,
@@ -654,7 +623,7 @@ function openFrame(f, sock) {
   // socket.io frames carry a numeric prefix before the JSON
   const body = f.data == null ? `(${f.binary || 'binary'} frame, ${formatBytes(f.size)}: content not decoded)` : pretty(f.data.replace(/^\d+(\/[^,[{]*,)?\d*(?=[[{])/, ''));
   fill($('drawerBody'), 
-    h('h2', {}, `${f.dir === 'in' ? '⬇ Received' : '⬆ Sent'}: ${f.type}`),
+    h('h2', {}, `${f.dir === 'in' ? 'Received' : 'Sent'}: ${f.type}`),
     h('dl', { class: 'kv' },
       h('dt', {}, 'Socket'), h('dd', { class: 'mono' }, sock.template),
       h('dt', {}, 'Protocol'), h('dd', {}, f.proto || '—'),
@@ -668,7 +637,7 @@ function openStorageEntry(e) {
   const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
   fill($('drawerBody'), 
     h('h2', {}, `${e.area} › ${e.key}`),
-    h('div', { class: 'chips' }, h('span', { class: `pill ${e.sensitive ? 'sev-medium' : ''}` }, e.kind), e.jwt ? h('span', { class: 'pill graphql' }, 'jwt') : null, e.pii ? h('span', { class: 'pill sev-medium' }, `contains ${e.pii}`) : null, e.present === false ? h('span', { class: 'pill dim' }, 'gone') : null),
+    h('div', { class: 'chips' }, h('span', { class: `pill ${e.sensitive ? 'sev-medium' : ''}` }, e.kind), e.jwt ? h('span', { class: 'pill' }, 'jwt') : null, e.pii ? h('span', { class: 'pill sev-medium' }, `contains ${e.pii}`) : null, e.present === false ? h('span', { class: 'pill' }, 'gone') : null),
     h('dl', { class: 'kv' },
       h('dt', {}, 'scope'), h('dd', {}, e.scope),
       ...(e.area === 'cookie' ? [
@@ -784,7 +753,7 @@ async function exportAs(kind) {
 }
 
 // ---------------------------------------------------------------- wiring
-$('site').onchange = (e) => { if (e.target.value) routeTo(e.target.value, state.tab); };
+$('site').onchange = (e) => { if (e.target.value) routeTo(e.target.value, here()); };
 $('captureToggle').onchange = (e) => setCapture(e.target.checked);
 $('checkBtn').onclick = (e) => runAction(e.currentTarget, 'fullCheck');
 $('scanBtn').onclick = (e) => runAction(e.currentTarget, 'scanJS').then((r) => r && go('summary'));
@@ -845,7 +814,7 @@ window.addEventListener('popstate', () => { if (!location.hash && state.origin) 
 
 // ---------------------------------------------------------------- live updates
 // Views that redraw by themselves. The others hold things you are reading or typing: only the header follows.
-const LIVE = new Set(['summary', 'endpoints', 'storage', 'history', 'sockets']);
+const LIVE = new Set(['summary', 'traffic/all', 'traffic/api', 'traffic/trackers', 'traffic/live', 'storage', 'changes']);
 let refreshTimer = null;
 let stale = false;
 function refreshSoon() {
@@ -856,7 +825,7 @@ function refreshSoon() {
     const sel = getSelection();
     if (sel && !sel.isCollapsed && $('view').contains(sel.anchorNode)) { refreshSoon(); return; } // text is being selected
     loadSites().catch(() => {});
-    refresh({ render: LIVE.has(state.tab) });
+    refresh({ render: LIVE.has(here()) });
   }, 2000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && stale) { stale = false; refreshSoon(); } });

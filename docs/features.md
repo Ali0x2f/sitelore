@@ -36,7 +36,7 @@ The first snapshot is a single **baseline** entry. *Changes* (something known is
 
 ## GraphQL schema viewer
 
-The **GraphQL** tab shows the API behind sites that use GraphQL: what the site's UI sends, and, when the server allows it, everything else it could send.
+**Traffic → GraphQL** shows the API behind sites that use GraphQL: what the site's UI sends, and, when the server allows it, everything else it could send.
 
 - **From traffic, no extra requests:** every operation the site sent (name, type, root fields, variables, persisted-query hashes), parsed with a built-in GraphQL parser that handles fragments, aliases, batches and truncated bodies.
 - **Schema rebuilt from traffic** when introspection is off: the queries plus the JSON shapes of the answers give the part of the schema the site uses, with real type names from `__typename` (guessed names are marked).
@@ -47,7 +47,7 @@ The **GraphQL** tab shows the API behind sites that use GraphQL: what the site's
 
 ## WebSocket message capture
 
-Firefox only shows extensions the WebSocket *handshake*, never the messages. Turn on **WebSocket capture** (Settings, or the button in the dashboard's **Sockets** tab) and SiteLore records the messages on captured sites' sockets: chat, live prices, notifications, multiplayer state, GraphQL subscriptions.
+Firefox only shows extensions the WebSocket *handshake*, never the messages. Turn on **Live messages** (Settings, or the button under **Traffic → Live messages**) and SiteLore records the messages on captured sites' sockets: chat, live prices, notifications, multiplayer state, GraphQL subscriptions.
 
 - **Message types, not a wall of frames.** Each frame is classified by protocol and type, and thousands of frames fold into a short table with a merged JSON shape per type: `⬇ trade ×4,210 {price:num,size:num,side?:str}`, `⬆ subscribe ×3`.
 - **Protocols understood:** plain JSON (`type`/`event`/`action`/`op`… fields), socket.io / engine.io, GraphQL over WebSocket (graphql-ws and subscriptions-transport-ws, with operation names), JSON-RPC, SignalR, STOMP and Phoenix channels. Binary frames are decoded when they are UTF-8, otherwise counted by size.
