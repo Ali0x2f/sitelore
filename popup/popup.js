@@ -99,6 +99,7 @@ async function render() {
   const [st, sum] = await Promise.all([send('getStatus', { origin }), send('getVerdict', { origin })]);
   if (mine !== seq) return;
   const { site } = st;
+  if (st.saveError) flash(`⚠ New activity is not being saved: ${st.saveError}`);
   const known = !!site?.requestCount;
   enabled = st.enabled;
   $('origin').textContent = origin.replace(/^https?:\/\//, '');

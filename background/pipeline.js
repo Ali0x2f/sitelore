@@ -11,6 +11,8 @@ import { getSettings } from './settings.js';
 const STATIC = new Set(['image', 'font', 'media', 'style']);
 const SAMPLE_BODY_CAP = 16 * 1024;
 const FLUSH_MS = 1500;
+const RETRY_MS = 30000;      // after a failed write (disk full, for example)
+const MAX_WAITING = 5000;    // rows kept in memory while writing fails; the oldest go first
 
 const sites = new Map();      // origin -> site (cached)
 const endpoints = new Map();  // endpointId -> endpoint (cached)
@@ -20,6 +22,8 @@ const dirtyEndpoints = new Set();
 let requestBuffer = [];
 let sampleBuffer = [];
 let flushTimer = null;
+let saveError = null;
+export const lastSaveError = () => saveError;
 let insertsSincePrune = 0;
 const listeners = new Set();
 export const requestHooks = []; // fn(site, rawRecord, {category, thirdParty, host})
@@ -212,7 +216,10 @@ export async function ingest(rec) {
     const keepBody = rec.body && (!thirdParty || settings.storeThirdPartyBodies);
     if (keepBody) {
       const json = parseBody(rec.body, rec.contentType);
-      if (json !== undefined) absorbJSON(ep, json, { url: rec.url, status: rec.status, rawText: rec.body, requestBody: rec.requestBody, truncated: rec.truncated });
+      if (json !== undefined) {
+        // a body that cannot be read as a shape must not cost the record of the request
+        try { absorbJSON(ep, json, { url: rec.url, status: rec.status, rawText: rec.body, requestBody: rec.requestBody, truncated: rec.truncated }); } catch (e) { console.error('[sitelore] schema', e); }
+      }
       else {
         // XML/feeds/plain text: keep a small raw sample only
         sampleBuffer.push({ endpointId: ep.id, origin, url: redactUrl(rec.url), ts: Date.now(), status: rec.status, body: truncate(rec.body, 8192), requestBody: rec.requestBody ? truncate(rec.requestBody, 4096) : undefined });
@@ -251,15 +258,30 @@ async function write() {
   const eps = [...dirtyEndpoints].map((id) => endpoints.get(id)).filter(Boolean); dirtyEndpoints.clear();
   const ss = [...dirtySites].map((o) => sites.get(o)).filter(Boolean); dirtySites.clear();
   const touched = new Set([...reqs.map((r) => r.origin), ...eps.map((e) => e.origin), ...ss.map((s) => s.origin)]);
+  // each store is one transaction, saved whole or not at all: what failed waits for the next try
+  const parts = [
+    [() => kb.putMany('requests', reqs), () => { requestBuffer = [...reqs, ...requestBuffer].slice(-MAX_WAITING); }],
+    [() => kb.addSamples(samples), () => { sampleBuffer = [...samples, ...sampleBuffer].slice(-MAX_WAITING / 10); }],
+    [() => kb.putMany('endpoints', eps), () => { for (const e of eps) dirtyEndpoints.add(e.id); }],
+    [() => kb.putMany('sites', ss), () => { for (const s of ss) dirtySites.add(s.origin); }],
+  ];
+  const results = await Promise.allSettled(parts.map(([save]) => save()));
+  saveError = null;
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') return;
+    console.error('[sitelore] flush failed', r.reason);
+    saveError = r.reason?.name === 'QuotaExceededError' ? 'the disk is full' : String(r.reason?.message || r.reason || 'unknown error');
+    if (r.reason?.name !== 'DataCloneError') parts[i][1](); // a row that can never be stored would block the rest forever
+  });
+  if (saveError) { clearTimeout(flushTimer); flushTimer = setTimeout(flush, RETRY_MS); }
   try {
-    await Promise.all([kb.putMany('requests', reqs), kb.putMany('endpoints', eps), kb.putMany('sites', ss), kb.addSamples(samples)]);
     insertsSincePrune += reqs.length;
     if (insertsSincePrune > 500) {
       insertsSincePrune = 0;
       for (const o of touched) await kb.pruneRequests(o);
     }
   } catch (e) {
-    console.error('[sitelore] flush failed', e);
+    console.error('[sitelore] prune failed', e);
   }
   for (const o of touched) notify(o);
 }

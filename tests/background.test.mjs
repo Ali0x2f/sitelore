@@ -254,3 +254,77 @@ test('secrets in web addresses are masked when recording and in every part of an
   assert.match(out.site.tech.PHP.evidence, /token=REDACTED&page=2/);
   assert.equal(out.graphql.hash, 'a'.repeat(64)); // identifies a persisted query, not a secret
 });
+
+test('a JSON field called "constructor" does not cost the request', async () => {
+  const origin = 'https://names.example';
+  await pipeline.ingest(rec(origin, '/api/x', { body: '[{"a":1},{"constructor":"x","toString":1}]' }));
+  await pipeline.flush();
+  assert.equal(await kb.countByIndex('requests', 'origin', origin), 1);
+  const [ep] = await pipeline.allEndpoints(origin);
+  assert.deepEqual(Object.keys(ep.schema.items.props).sort(), ['a', 'constructor', 'toString']);
+});
+
+/** Run `fn` while every write to `stores` (all by default) fails as if the disk were full. */
+async function diskFull(fn, stores) {
+  const real = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (names, mode) {
+    if (mode === 'readwrite' && (!stores || stores.some((s) => [names].flat().includes(s)))) throw new DOMException('full', 'QuotaExceededError');
+    return real.call(this, names, mode);
+  };
+  const { error } = console;
+  console.error = () => {};
+  try { return await fn(); } finally { IDBDatabase.prototype.transaction = real; console.error = error; }
+}
+
+test('a failed write is kept and tried again, without storing anything twice', async () => {
+  const origin = 'https://full.example';
+  await pipeline.ingest(rec(origin, '/api/a', { body: '{"a":1}' }));
+  await diskFull(() => pipeline.flush(), ['requests', 'sites']);
+  assert.equal(pipeline.lastSaveError(), 'the disk is full');
+  assert.equal(await kb.countByIndex('samples', 'origin', origin), 1);
+  assert.equal(await kb.countByIndex('requests', 'origin', origin), 0);
+  await pipeline.ingest(rec(origin, '/api/b'));
+  await pipeline.flush();
+  assert.equal(pipeline.lastSaveError(), null);
+  assert.deepEqual((await kb.byIndex('requests', 'origin', origin)).map((r) => new URL(r.url).pathname), ['/api/a', '/api/b']);
+  assert.equal(await kb.countByIndex('samples', 'origin', origin), 1);
+  assert.equal((await kb.get('sites', origin)).requestCount, 2);
+});
+
+test('an import that fails leaves the stored site untouched', async () => {
+  const origin = 'https://keep.example';
+  await pipeline.ingest(rec(origin, '/api/a'));
+  await pipeline.flush();
+  const file = await kb.exportSite(origin);
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...a) { if (this.name === 'history') throw new DOMException('full', 'QuotaExceededError'); return put.apply(this, a); };
+  try { await assert.rejects(kb.importSite({ ...file, requests: [], history: [{ ts: 1 }] }), /full/); } finally { IDBObjectStore.prototype.put = put; }
+  assert.equal(await kb.countByIndex('requests', 'origin', origin), 1);
+  assert.ok(await kb.get('sites', origin));
+  await kb.importSite(file);
+  assert.equal(await kb.countByIndex('requests', 'origin', origin), 1);
+});
+
+test('a technology the site stopped using is forgotten, once every page it was on has loaded twice without it', async () => {
+  const tech = await import('../background/tech.js');
+  const origin = 'https://drop.example';
+  await kb.put('meta', { key: 'techdb', fetchedAt: Date.now(), base: 'x', categories: { 59: { name: 'JavaScript libraries' } }, technologies: { jQuery: { cats: [59], js: { 'jQuery.fn.jquery': '([\\d.]+)\\;version:\\1' }, scriptSrc: ['jquery.*\\.js'] } } });
+  await saveSettings({ enabledSites: [origin], techDetect: true });
+  const site = await pipeline.getSite(origin);
+  site.tech.Homemade = { kind: 'x' }; // not from the rules: stays
+  const load = async (path, jquery) => {
+    tech.onRequest(site, { type: 'main_frame', docHeaders: {}, url: origin + path }, { thirdParty: false, host: 'drop.example' });
+    if (jquery) tech.onRequest(site, { type: 'script', url: origin + '/jquery.min.js', pageUrl: origin + path }, { thirdParty: false, host: 'drop.example' });
+    await tech.handlePageTech({ probe: { url: origin + path, js: jquery ? { 'jQuery.fn.jquery': '3.4.1' } : {} }, sender: { tab: { url: origin + path } } });
+    return !!site.tech.jQuery;
+  };
+  assert.equal(await load('/', true), true);
+  assert.equal(site.tech.jQuery.version, '3.4.1');
+  assert.equal(await load('/about', false), true); // a page that never had it says nothing
+  assert.equal(await load('/', false), true); // one miss can be a slow page
+  assert.equal(await load('/', true), true);
+  assert.equal(await load('/', false), true);
+  assert.equal(await load('/', false), false);
+  assert.ok(site.tech.Homemade);
+  tech.forget(origin);
+});

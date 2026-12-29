@@ -8,7 +8,8 @@ import { librariesSeen } from './sketchy.js';
 import { getSettings, isEnabled } from './settings.js';
 import { compile, detect, probeSpec, SOURCE, techCategory } from '../lib/techdb.js';
 import { LIBRARIES } from '../lib/vulns.js';
-import { safeUrl, truncate } from '../lib/util.js';
+import { safeUrl, truncate, originOf } from '../lib/util.js';
+import { templateUrl } from '../lib/template.js';
 import { redactString } from '../lib/redact.js';
 
 const STALE_MS = 7 * 24 * 3600 * 1000;
@@ -18,7 +19,7 @@ let meta = null;      // { fetchedAt, count, base }
 let loading = null;
 let downloading = null;
 let retryAt = 0;      // after a failed download, wait before trying again
-const signals = new Map();   // origin -> accumulated network signals
+const signals = new Map();   // origin -> Map(page template -> network signals of its latest load)
 const timers = new Map();
 
 async function loadDb() {
@@ -78,23 +79,45 @@ export async function logoSource() {
   return { base: meta.base || SOURCE.base, fileOf: (name) => db.byName.get(name)?.icon };
 }
 
-function sig(origin) {
-  if (!signals.has(origin)) signals.set(origin, { headers: {}, scriptSrc: new Set(), xhr: new Set(), url: new Set() });
-  return signals.get(origin);
+/** Signals are kept per page (address template) and start over when that page loads again, so a script
+ *  it no longer loads stops counting. */
+function pageSignals(origin, url, { fresh = false } = {}) {
+  if (!signals.has(origin)) signals.set(origin, new Map());
+  const pages = signals.get(origin);
+  const key = templateUrl(url, origin);
+  if (fresh) pages.delete(key); // re-added below as the latest page
+  if (!pages.has(key)) {
+    pages.set(key, { headers: {}, scriptSrc: new Set(), xhr: new Set(), url: new Set() });
+    if (pages.size > 30) pages.delete(pages.keys().next().value);
+  }
+  return pages.get(key);
+}
+
+/** Everything known about one page, or about all pages of the site. */
+function collected(origin, url) {
+  const list = url ? [pageSignals(origin, url)] : [...(signals.get(origin)?.values() || [])];
+  const headers = {};
+  for (const p of list) for (const [k, vs] of Object.entries(p.headers)) headers[k] = [...new Set([...(headers[k] || []), ...vs])];
+  const all = (k) => [...new Set(list.flatMap((p) => [...p[k]]))];
+  return { headers, scriptSrc: all('scriptSrc'), xhr: all('xhr'), url: all('url') };
 }
 
 /** pipeline request hook: collect network-side signals as traffic flows. */
 export function onRequest(site, rec, { thirdParty, host }) {
-  const s = sig(site.origin);
+  const { origin } = site;
   if (rec.type === 'main_frame' && rec.docHeaders && !thirdParty) {
-    for (const [k, v] of Object.entries(rec.docHeaders)) {
-      const list = s.headers[k] || (s.headers[k] = []);
-      if (!list.includes(v) && list.length < 4) list.push(v);
-    }
-    if (s.url.size < 50) s.url.add(rec.url);
-    schedule(site.origin, 4000);
-  } else if (rec.type === 'script' && s.scriptSrc.size < 400) s.scriptSrc.add(rec.url);
-  else if (rec.type === 'xmlhttprequest' && host && s.xhr.size < 200) s.xhr.add(host);
+    const s = pageSignals(origin, rec.url, { fresh: true });
+    for (const [k, v] of Object.entries(rec.docHeaders)) s.headers[k] = [v];
+    s.url.add(rec.url);
+    schedule(origin, 4000);
+    return;
+  }
+  if (rec.type !== 'script' && !(rec.type === 'xmlhttprequest' && host)) return;
+  const latest = [...(signals.get(origin)?.keys() || [])].pop();
+  const s = originOf(rec.pageUrl) === origin ? pageSignals(origin, rec.pageUrl) : latest ? signals.get(origin).get(latest) : null; // a frame of another site
+  if (!s) return;
+  if (rec.type === 'script' && s.scriptSrc.size < 400) s.scriptSrc.add(rec.url);
+  else if (rec.type === 'xmlhttprequest' && s.xhr.size < 200) s.xhr.add(host);
 }
 
 function schedule(origin, ms, page) {
@@ -102,21 +125,24 @@ function schedule(origin, ms, page) {
   timers.set(origin, setTimeout(() => run(origin, page).catch((e) => console.error('[sitelore] tech', e)), ms));
 }
 
-async function run(origin, page = null) {
+/** @param loaded  the page was just loaded and read in full, so what is missing on it is really gone */
+async function run(origin, page = null, { loaded = false } = {}) {
   const s = await getSettings();
   if (!s.techDetect || !(await loadDb()) || !(await pipeline.hasSite(origin))) return { found: 0 };
   const site = await pipeline.getSite(origin);
-  const n = sig(origin);
+  const n = collected(origin, page?.url);
   const cookies = {};
   for (const e of await kb.byIndex('storage', 'origin', origin)) if (e.area === 'cookie' && e.present !== false) cookies[e.key.toLowerCase()] = String(e.value ?? '');
   for (const c of site.cookies || []) if (!(c.toLowerCase() in cookies)) cookies[c.toLowerCase()] = '';
   const found = detect(db, {
     url: [...n.url, ...(page?.url ? [page.url] : [])],
     headers: n.headers, cookies, meta: page?.meta || {},
-    scriptSrc: [...new Set([...n.scriptSrc, ...(page?.scriptSrc || [])])], xhr: [...n.xhr],
+    scriptSrc: [...new Set([...n.scriptSrc, ...(page?.scriptSrc || [])])], xhr: n.xhr,
     js: page?.js || {}, dom: page?.dom || {}, html: page?.html || '', scripts: page?.scripts || '', text: page?.text || '',
   });
   const now = Date.now();
+  const where = page?.url ? templateUrl(page.url, origin) : null;
+  if (loaded) dropMissing(site, new Set(found.map((r) => r.name)), where, now);
   for (const r of found) {
     // fold a built-in entry with the same name in another case ("nginx" vs "Nginx") into this one
     for (const k of Object.keys(site.tech)) {
@@ -127,12 +153,26 @@ async function run(origin, page = null) {
       ...old, kind: r.cats[0] || old.kind || 'other', cats: r.cats, ...(r.version && (r.reported || !old.reported) ? { version: r.version, reported: r.reported } : { version: old.version || '', reported: !!old.reported }),
       confidence: Math.max(r.confidence, old.confidence || 0), website: r.website, description: truncate(r.description || '', 240), oss: r.oss,
       evidence: redactString(truncate(r.evidence.join(' · '), 240)), source: SOURCE.name, first: old.first || now, last: now,
+      pages: where ? Object.fromEntries([...Object.entries(old.pages || {}).filter(([p]) => p !== where), [where, 0]].slice(-10)) : old.pages || {},
     };
   }
   site.techSource = { name: SOURCE.name, license: SOURCE.license, repo: SOURCE.repo, fetchedAt: meta?.fetchedAt, count: meta?.count };
   pipeline.markSiteDirty(origin);
   await librariesSeen(origin);
   return { found: found.length };
+}
+
+const FORGET_MS = 14 * 24 * 3600 * 1000;
+/** Remove technologies the site has stopped using: gone from every page they were seen on, twice in a
+ *  row (one load can miss a script that is slow or loaded on demand). */
+function dropMissing(site, found, where, now) {
+  for (const [name, t] of Object.entries(site.tech)) {
+    if (t.source !== SOURCE.name || found.has(name)) continue;
+    if (t.pages && where in t.pages && ++t.pages[where] >= 2) {
+      delete t.pages[where];
+      if (!Object.keys(t.pages).length) delete site.tech[name];
+    } else if (!Object.keys(t.pages || {}).length && now - (t.last || 0) > FORGET_MS) delete site.tech[name]; // never tied to a page
+  }
 }
 
 /** Content script asks what to read on the page (null = detection off or rules not loaded yet). */
@@ -156,7 +196,7 @@ export async function handlePageTech({ probe, sender }) {
     text: String(probe.text || '').slice(0, 60000), scriptSrc: (probe.scriptSrc || []).slice(0, 300),
   };
   await pipeline.getSite(origin);
-  await run(origin, page);
+  await run(origin, page, { loaded: true });
   return { ok: true };
 }
 
