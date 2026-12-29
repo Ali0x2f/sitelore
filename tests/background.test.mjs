@@ -209,3 +209,48 @@ test('only the newest samples of an endpoint are kept, within one batch and acro
   await kb.addSamples([]);
   assert.deepEqual(await kept('smpA'), [4, 5, 6]);
 });
+
+test('private windows are never recorded', async () => {
+  const origin = 'https://private.example';
+  await saveSettings({ enabledSites: [origin], captureAll: false });
+  const seen = [];
+  capture.startCapture({ onRecord: (r) => seen.push(r.url) });
+  await capture.syncCapture();
+  for (const [requestId, incognito] of [['p1', true], ['p2', false]]) {
+    const d = { requestId, tabId: 9, url: `${origin}/${requestId}`, method: 'GET', type: 'main_frame', timeStamp: now(), incognito };
+    wr.onBeforeRequest.fire(d);
+    wr.onSendHeaders.fire({ ...d, requestHeaders: [] });
+    wr.onHeadersReceived.fire({ ...d, statusCode: 204, responseHeaders: [] });
+    wr.onCompleted.fire({ ...d, statusCode: 204 });
+  }
+  assert.deepEqual(seen, [`${origin}/p2`]);
+});
+
+test('deleting a site deletes the AI answers about it', async () => {
+  await kb.put('llmcache', { key: 'mine', origin: 'https://ai.example', value: {} });
+  await kb.put('llmcache', { key: 'other', origin: 'https://ai2.example', value: {} });
+  await kb.put('llmcache', { key: 'old', value: {} }); // cached before answers were tied to a site
+  await kb.wipeSite('https://ai.example');
+  assert.deepEqual((await kb.all('llmcache')).map((r) => r.key), ['other']);
+});
+
+test('secrets in web addresses are masked when recording and in every part of an export', async () => {
+  const origin = 'https://export.example';
+  const secret = 'hunter2secret';
+  const url = `${origin}/api/a?token=${secret}&page=2`;
+  await pipeline.ingest(rec(origin, `/wp-json/a?token=${secret}&page=2`, { resHeaders: { 'x-powered-by': 'PHP/8.1' }, body: '{"id":1}' }));
+  await pipeline.flush();
+  const saved = await kb.get('sites', origin);
+  assert.ok(Object.keys(saved.tech).length);
+  assert.ok(!JSON.stringify(saved).includes(secret));
+  // what earlier versions stored
+  await kb.put('sites', { ...saved, tech: { PHP: { evidence: `GET ${url}` } }, sketchy: { net: { a: { sample: url } } } });
+  await kb.put('findings', { id: 'x1', origin, evidence: `http://203.0.113.5/p?access_key=${secret} · ${url}` });
+  await kb.put('pages', { url: origin + '/', origin, scripts: [url], feeds: [{ href: url }] });
+  await kb.put('history', { origin, ts: 1, changes: [{ detail: `/a.js?key=${secret}` }] });
+  await kb.put('meta', { key: `graphql:${origin}`, origin, url, hash: 'a'.repeat(64) });
+  const out = await kb.exportSite(origin);
+  assert.ok(!JSON.stringify(out).includes(secret), JSON.stringify(out).match(/.{60}hunter2secret/)?.[0]);
+  assert.match(out.site.tech.PHP.evidence, /token=REDACTED&page=2/);
+  assert.equal(out.graphql.hash, 'a'.repeat(64)); // identifies a persisted query, not a secret
+});

@@ -8,6 +8,7 @@ import { markdownReport } from '../lib/report.js';
 import { toOpenAPI, toPostman } from '../lib/openapi.js';
 import { CATEGORIES, LEVEL_LABEL } from '../lib/sketchy.js';
 import { maskValue } from '../lib/storage.js';
+import { redactString } from '../lib/redact.js';
 import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.js';
 import { techCategory } from '../lib/techdb.js';
 import { summarize, summaryMarkdown } from '../lib/summary.js';
@@ -895,7 +896,7 @@ async function setCapture(on) {
 
 /** Show the site: reload its tab without the browser cache, or open one. */
 async function openSite() {
-  const open = (await browser.tabs.query({})).find((t) => originOf(t.url) === state.origin);
+  const open = (await browser.tabs.query({})).find((t) => !t.incognito && originOf(t.url) === state.origin);
   if (!open) { await browser.tabs.create({ url: state.origin }); return; }
   await browser.tabs.update(open.id, { active: true });
   await browser.tabs.reload(open.id, { bypassCache: true });
@@ -907,7 +908,7 @@ async function exportAs(kind) {
   try {
     if (kind === 'summary') {
       const [findings, storage, revs] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory')]);
-      download(`${name}-summary.md`, summaryMarkdown(summarize({ site: state.site, endpoints: state.endpoints, findings, storage, history: revs })), 'text/markdown');
+      download(`${name}-summary.md`, redactString(summaryMarkdown(summarize({ site: state.site, endpoints: state.endpoints, findings, storage, history: revs }))), 'text/markdown');
       showProgress(1, 1, 'Summary saved to your downloads');
       return;
     }

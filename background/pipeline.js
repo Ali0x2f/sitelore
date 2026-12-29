@@ -167,7 +167,7 @@ export async function ingest(rec) {
     site.securityHeaders = sec;
   }
   const u = safeUrl(rec.url);
-  addTech(site, fingerprint({ headers: rec.resHeaders || {}, url: rec.url, path: u?.pathname, cookies: rec.setCookies || [] }), `${rec.method} ${truncate(rec.url, 80)}`);
+  addTech(site, fingerprint({ headers: rec.resHeaders || {}, url: rec.url, path: u?.pathname, cookies: rec.setCookies || [] }), `${rec.method} ${truncate(redactUrl(rec.url), 80)}`);
   dirtySites.add(origin);
   for (const hook of requestHooks) { try { hook(site, rec, { category, thirdParty, host }); } catch (e) { console.error('[sitelore] hook', e); } }
 

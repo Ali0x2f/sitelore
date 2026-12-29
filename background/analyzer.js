@@ -103,7 +103,7 @@ export async function analyze({ origin }) {
     progress(origin, b, batches.length + 1, `Endpoint batch ${b + 1}/${batches.length} · ${bulk.name}`);
     const batch = batches[b];
     const prompt = batch.map((x, i) => `#${i} ${settings.redactForLLM ? redactString(x.line) : x.line}`).join('\n');
-    const r = await llm.complete(bulk.name, bulk.cfg, { system: SYS_ENDPOINTS, prompt, json: true, maxTokens: Math.min(4000, 120 * batch.length + 200) });
+    const r = await llm.complete(bulk.name, bulk.cfg, { system: SYS_ENDPOINTS, prompt, json: true, origin, maxTokens: Math.min(4000, 120 * batch.length + 200) });
     if (r.cached) cachedCalls++;
     spent += (r.usage.in || 0) + (r.usage.out || 0);
     await track(origin, r.usage);
@@ -137,7 +137,7 @@ export async function analyze({ origin }) {
       if (list.length < 3) { lines.push(...list.map(summaryLine)); continue; }
       const gh = hash(list.map((e) => e.id + (e.ai?.analyzedHash || '')).join());
       if (site.groups[key]?.hash !== gh && spent < cap) {
-        const r = await llm.complete(bulk.name, bulk.cfg, { system: SYS_GROUP, prompt: `GROUP ${key}\n` + list.slice(0, 40).map(summaryLine).join('\n'), json: true, maxTokens: 200 });
+        const r = await llm.complete(bulk.name, bulk.cfg, { system: SYS_GROUP, prompt: `GROUP ${key}\n` + list.slice(0, 40).map(summaryLine).join('\n'), json: true, origin, maxTokens: 200 });
         spent += r.usage.in + r.usage.out;
         await track(origin, r.usage);
         site.groups[key] = { hash: gh, summary: truncate(String(r.json?.g || ''), 500), count: list.length };
@@ -160,7 +160,7 @@ export async function analyze({ origin }) {
     let prompt = `${siteDigest(site, eps, pages)}${sd ? '\n' + sd : ''}\n\nENDPOINTS\n${truncate(endpointBlock, 24000)}`;
     if (localLeads) prompt += `\n\nLOCAL HEURISTIC FINDINGS\n${localLeads}`;
     if (settings.redactForLLM) prompt = redactString(prompt);
-    const r = await llm.complete(synth.name, synth.cfg, { system: SYS_SITE, prompt, json: true, maxTokens: 2500 });
+    const r = await llm.complete(synth.name, synth.cfg, { system: SYS_SITE, prompt, json: true, origin, maxTokens: 2500 });
     spent += r.usage.in + r.usage.out;
     await track(origin, r.usage);
     const j = r.json || {};

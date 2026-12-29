@@ -9,6 +9,7 @@ import { getSettings, isEnabled } from './settings.js';
 import { compile, detect, probeSpec, SOURCE, techCategory } from '../lib/techdb.js';
 import { LIBRARIES } from '../lib/vulns.js';
 import { safeUrl, truncate } from '../lib/util.js';
+import { redactString } from '../lib/redact.js';
 
 const STALE_MS = 7 * 24 * 3600 * 1000;
 let db = null;        // compiled
@@ -125,7 +126,7 @@ async function run(origin, page = null) {
     site.tech[r.name] = {
       ...old, kind: r.cats[0] || old.kind || 'other', cats: r.cats, ...(r.version && (r.reported || !old.reported) ? { version: r.version, reported: r.reported } : { version: old.version || '', reported: !!old.reported }),
       confidence: Math.max(r.confidence, old.confidence || 0), website: r.website, description: truncate(r.description || '', 240), oss: r.oss,
-      evidence: truncate(r.evidence.join(' · '), 240), source: SOURCE.name, first: old.first || now, last: now,
+      evidence: redactString(truncate(r.evidence.join(' · '), 240)), source: SOURCE.name, first: old.first || now, last: now,
     };
   }
   site.techSource = { name: SOURCE.name, license: SOURCE.license, repo: SOURCE.repo, fetchedAt: meta?.fetchedAt, count: meta?.count };
@@ -196,8 +197,8 @@ export function startTabWatch() {
   browser.tabs.onRemoved.addListener((id) => { tabDocs.delete(id); glanceCache.delete(id); });
 }
 
-async function tabCookies(url) {
-  const q = { url };
+async function tabCookies(tab) {
+  const q = { url: tab.url, ...(tab.cookieStoreId ? { storeId: tab.cookieStoreId } : {}) }; // containers and private windows keep their own
   let list;
   try { list = await browser.cookies.getAll(q); } catch { try { list = await browser.cookies.getAll({ ...q, firstPartyDomain: null }); } catch { list = []; } }
   return Object.fromEntries(list.map((c) => [c.name.toLowerCase(), String(c.value ?? '').slice(0, 300)]));
@@ -245,12 +246,12 @@ export async function glance({ tabId }) {
     [page] = await browser.tabs.executeScript(tabId, { code: `globalThis.__siteloreTechProbe(${JSON.stringify(spec)}, { yieldEvery: false })`, runAt: 'document_end' });
   } catch { probeBlocked = true; } // privileged pages (addons.mozilla.org, reader view…) refuse scripts
   const found = detect(db, {
-    url: [tab.url], headers, cookies: await tabCookies(tab.url), meta: page?.meta || {},
+    url: [tab.url], headers, cookies: await tabCookies(tab), meta: page?.meta || {},
     scriptSrc: page?.scriptSrc || [], xhr: [], js: page?.js || {}, dom: page?.dom || {},
     html: page?.html || '', scripts: page?.scripts || '', text: page?.text || '',
   });
   let items = found.map(shape);
-  if (await isEnabled(u.origin)) {
+  if (!tab.incognito && await isEnabled(u.origin)) {
     // captured: keep the result and show the fuller picture (network signals over time)
     if (page) await run(u.origin, page);
     const site = await pipeline.getSite(u.origin);

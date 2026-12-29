@@ -105,13 +105,14 @@ export const handlers = {
   },
   async wipeSite({ origin }) {
     // capture stops too, otherwise an open tab would start filling the site again at once
-    const { enabledSites, captureAll } = await getSettings();
+    const { enabledSites, captureAll, vulnMuted } = await getSettings();
     if (enabledSites.includes(origin)) await setEnabled(origin, false);
     forgetSite(origin);
     await pipeline.flush();
     await kb.wipeSite(origin);
     forgetSite(origin);
-    return { ok: true, message: `Deleted everything stored for ${origin}.${captureAll ? ' "Capture on every site" is on, so visiting it records it again.' : ''}` };
+    const muted = vulnMuted.includes(origin) ? ' Its vulnerability alerts stay muted, see Settings.' : '';
+    return { ok: true, message: `Deleted everything stored for ${origin}.${muted}${captureAll ? ' "Capture on every site" is on, so visiting it records it again.' : ''}` };
   },
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),
@@ -173,6 +174,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   const fn = Object.hasOwn(handlers, msg?.type) ? handlers[msg.type] : null;
   if (!fn) return undefined;
   if (/^https?:$/.test(safeUrl(sender?.url)?.protocol || '') && !FROM_PAGES.has(msg.type)) return undefined;
+  if (sender?.tab?.incognito && FROM_PAGES.has(msg.type)) return Promise.resolve(null); // private windows are never recorded
   const ctx = { ...msg, sender, senderOrigin: sender?.tab?.url ? originOf(sender.tab.url) : null };
   return Promise.resolve()
     .then(() => fn(ctx))
@@ -199,7 +201,7 @@ async function updateBadge() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   const origin = tab?.url ? originOf(tab.url) : null;
   const l = origin && pipeline.live.get(origin);
-  const on = origin && (await isEnabled(origin));
+  const on = origin && !tab.incognito && (await isEnabled(origin));
   browser.browserAction.setBadgeBackgroundColor({ color: on ? '#7c3aed' : '#6b7280' });
   browser.browserAction.setBadgeText({ text: on ? String(l?.endpoints ?? '') || '●' : '' });
 }

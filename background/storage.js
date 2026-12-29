@@ -142,6 +142,7 @@ function schedule(origin, ms = 2500) {
 const changedSites = new Set();
 let changeTimer = null;
 browser.cookies.onChanged.addListener(({ cookie }) => {
+  if (cookie.storeId === 'firefox-private') return;
   changedSites.add(siteOf(cookie.domain.replace(/^\./, '')));
   if (changeTimer) return;
   changeTimer = setTimeout(async () => {
@@ -149,7 +150,7 @@ browser.cookies.onChanged.addListener(({ cookie }) => {
     const batch = new Set(changedSites);
     changedSites.clear();
     const tabs = await browser.tabs.query({});
-    const origins = new Set(tabs.map((t) => originOf(t.url)).filter(Boolean));
+    const origins = new Set(tabs.filter((t) => !t.incognito).map((t) => originOf(t.url)).filter(Boolean));
     for (const o of origins) {
       if (!(await isEnabled(o))) continue;
       const s = await pipeline.getSite(o);
@@ -169,7 +170,7 @@ export async function refreshStorage({ origin }) {
   const r = await captureCookies({ origin });
   if (r.ignored) return { ...r, message: 'Capture is off for this site. Turn it on to read cookies and storage again.' };
   const tabs = await browser.tabs.query({});
-  for (const t of tabs) if (originOf(t.url) === origin) browser.tabs.sendMessage(t.id, { type: 'rescan' }).catch(() => {});
+  for (const t of tabs) if (!t.incognito && originOf(t.url) === origin) browser.tabs.sendMessage(t.id, { type: 'rescan' }).catch(() => {});
   return { ...r, message: `Captured ${r.cookies ?? 0} cookies · web storage refresh requested from open tabs` };
 }
 

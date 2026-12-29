@@ -39,7 +39,7 @@ async function doSync() {
 export async function injectNow(origin) {
   const tabs = await browser.tabs.query({});
   for (const t of tabs) {
-    if (originOf(t.url) !== origin) continue;
+    if (t.incognito || originOf(t.url) !== origin) continue;
     browser.tabs.executeScript(t.id, { file: '/content/techprobe.js', runAt: 'document_idle' })
       .then(() => browser.tabs.executeScript(t.id, { file: '/content/content.js', runAt: 'document_idle' })).catch(() => {});
   }

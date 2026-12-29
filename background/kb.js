@@ -157,7 +157,13 @@ export async function addSamples(samples, cap = SAMPLES_PER_ENDPOINT) {
 export async function wipeSite(origin) {
   const db = await openDB();
   const stores = ['requests', 'endpoints', 'samples', 'pages', 'findings', 'storage', 'history', 'wsframes'];
-  const tx = db.transaction([...stores, 'sites', 'chats', 'snapshots', 'meta'], 'readwrite');
+  const tx = db.transaction([...stores, 'sites', 'chats', 'snapshots', 'meta', 'llmcache'], 'readwrite');
+  // answers cached before 0.5.0 do not say which site they are about, so they all go
+  tx.objectStore('llmcache').openCursor().onsuccess = ({ target: { result: cur } }) => {
+    if (!cur) return;
+    if (!cur.value.origin || cur.value.origin === origin) cur.delete();
+    cur.continue();
+  };
   for (const s of stores) {
     const req = tx.objectStore(s).index('origin').openKeyCursor(IDBKeyRange.only(origin));
     req.onsuccess = () => {
