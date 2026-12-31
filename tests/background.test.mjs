@@ -328,3 +328,42 @@ test('a technology the site stopped using is forgotten, once every page it was o
   assert.ok(site.tech.Homemade);
   tech.forget(origin);
 });
+
+test('requests carry the page load they belong to and what the speed section needs', async () => {
+  await saveSettings({ enabledSites: ['https://site.example'] });
+  await capture.syncCapture();
+  capture.startCapture({ onRecord: (r) => records.push(r) }); // an earlier test took the records elsewhere
+  records.length = 0;
+  const origin = 'https://site.example';
+  const t = now();
+  const answer = (requestId, statusCode, headers = {}, at = t) => wr.onHeadersReceived.fire({ requestId, statusCode, timeStamp: at, responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })) });
+  const done = (requestId, url, at) => wr.onCompleted.fire({ requestId, statusCode: 200, timeStamp: at, url });
+  const file = (id, documentUrl, at) => { begin({ requestId: id, type: 'script', url: `${origin}/${id}.js`, documentUrl, timeStamp: at }); answer(id, 200, { 'Content-Type': 'text/javascript', Expires: '0', ETag: 'x' }, at + 5); done(id, `${origin}/${id}.js`, at + 9); return records.at(-1).load; };
+  begin({ requestId: 'n1', type: 'main_frame', url: `${origin}/old`, timeStamp: t });
+  answer('n1', 301);
+  wr.onBeforeRedirect.fire({ requestId: 'n1', url: `${origin}/old`, redirectUrl: `${origin}/a`, statusCode: 301, timeStamp: t + 50 });
+  begin({ requestId: 'n1', type: 'main_frame', url: `${origin}/a`, timeStamp: t + 50 });
+  answer('n1', 200, { 'Content-Type': 'text/html', 'Content-Encoding': 'br' }, t + 90);
+  const first = records[0].load;
+  assert.equal(file('f1', `${origin}/a`, t + 100), first);
+  done('n1', `${origin}/a`, t + 120);
+  assert.equal(records.at(-1).load, first); // both hops are one load
+  assert.equal(records.at(-1).wait, 40);
+  // the next page has been asked for but has not answered: the old one is still there
+  begin({ requestId: 'n2', type: 'main_frame', url: `${origin}/b`, timeStamp: t + 500 });
+  assert.equal(file('f2', `${origin}/a`, t + 510), first);
+  answer('n2', 200, { 'Content-Type': 'text/html' }, t + 600);
+  const second = file('f3', `${origin}/b`, t + 610);
+  assert.ok(second > first);
+  assert.equal(file('f4', `${origin}/a`, t + 611), first); // a last signal from the page before
+  begin({ requestId: 'n3', type: 'main_frame', url: `${origin}/file.zip`, timeStamp: t + 700 });
+  answer('n3', 200, { 'Content-Disposition': 'attachment; filename=x' }, t + 710);
+  assert.equal(file('f5', `${origin}/b`, t + 720), second); // a download leaves the page in place
+
+  await pipeline.ingest({ ...records.at(-1), origin: 'https://speed.example' });
+  await pipeline.ingest(rec('https://speed.example', '/api/x', { ts: undefined }));
+  await pipeline.flush();
+  const [bare, row] = await kb.recentRequests('https://speed.example', 5);
+  assert.deepEqual([row.start, row.load, row.wait, row.encoding, row.cacheControl, row.expiresIn, row.validator], [Math.round(t + 720), second, 5, 'none', '', 0, 'etag']);
+  assert.ok(!('start' in bare) && !('wait' in bare) && !('encoding' in bare));
+});

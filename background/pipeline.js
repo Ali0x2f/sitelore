@@ -234,8 +234,20 @@ export async function ingest(rec) {
     contentType: (rec.contentType || '').split(';')[0], initiator: rec.initiator ? redactUrl(rec.initiator) : undefined,
     redirects: rec.redirects?.length ? rec.redirects.map((r) => ({ to: redactUrl(r.to), status: r.status })) : undefined,
     endpointId: ep?.id, auth: rec.auth?.length ? rec.auth : undefined,
+    ...speedFields(rec, category),
   });
   scheduleFlush();
+}
+
+/** What lib/speed.js needs beyond the basics. Only what is known, so rows stay small. */
+function speedFields(rec, category) {
+  const { encoding, cacheControl, expiresIn, validator } = rec.transfer || {};
+  const file = STATIC.has(category) || category === 'script'; // only for these is keeping a copy a question
+  const all = {
+    start: Math.round(rec.ts), load: rec.load, wait: rec.wait, hop: rec.isHop, encoding,
+    ...(file ? { cacheControl, expiresIn, validator } : {}),
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined && !Number.isNaN(v)));
 }
 
 function scheduleFlush() {
