@@ -105,6 +105,18 @@ test('a download from another host does not redirect later requests to the wrong
   assert.equal(records[0].origin, 'https://site.example');
 });
 
+test('a page load stores its complete security headers for the report', async () => {
+  records.length = 0;
+  const csp = `default-src 'self'; img-src ${'https://img.example '.repeat(40)}`;
+  begin({ requestId: 'h1', type: 'main_frame', url: 'https://site.example/' });
+  wr.onHeadersReceived.fire({ requestId: 'h1', statusCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html' }, { name: 'Content-Security-Policy', value: csp }, { name: 'X-Frame-Options', value: 'DENY' }, { name: 'X-Frame-Options', value: 'SAMEORIGIN' }] });
+  wr.onCompleted.fire({ requestId: 'h1', statusCode: 200, timeStamp: now(), url: 'https://site.example/' });
+  await pipeline.ingest(records[0]);
+  const site = await pipeline.getSite('https://site.example');
+  assert.deepEqual(site.headerCheck.headers, { 'content-security-policy': [csp], 'x-frame-options': ['DENY', 'SAMEORIGIN'] });
+  assert.equal(site.headerCheck.url, 'https://site.example/');
+});
+
 test('every redirect hop is recorded and the chain is kept', () => {
   records.length = 0;
   const doc = { documentUrl: 'https://site.example/' };

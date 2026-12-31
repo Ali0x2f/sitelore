@@ -1,6 +1,7 @@
 // Network capture: metadata for EVERY request, bodies only for text/API responses.
 import { originOf, safeUrl, isThirdParty } from '../lib/util.js';
 import { wantsBody } from '../lib/classify.js';
+import { keepHeaders } from '../lib/security.js';
 import { getSettings } from './settings.js';
 
 const pending = new Map();   // requestId -> record
@@ -184,6 +185,7 @@ const LISTENERS = {
     rec.transfer = transferFacts(d.responseHeaders);
     rec.resHeaders = headerMap(d.responseHeaders, NOTABLE_RES_HEADERS);
     if (rec.type === 'main_frame') {
+      rec.secHeaders = keepHeaders(d.responseHeaders); // complete, for the security report
       // full document headers (minus Set-Cookie values) for technology fingerprinting
       rec.docHeaders = {};
       for (const h of d.responseHeaders || []) {

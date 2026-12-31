@@ -93,7 +93,7 @@ const product = (id, name, price, extra = {}) => ({ id, handle: name.toLowerCase
 const gql = (op, query, data, variables = {}) => request({ url: ORIGIN + '/graphql', method: 'POST', reqBody: J({ operationName: op, variables, query }), body: J({ data }) });
 
 function visit(round) {
-  const docHeaders = [{ name: 'Server', value: 'nginx/1.25.3' }, { name: 'X-Powered-By', value: 'Next.js' }, { name: 'Strict-Transport-Security', value: 'max-age=31536000' }, { name: 'Content-Security-Policy', value: "default-src 'self'; img-src * data:" }, { name: 'Set-Cookie', value: '_shop_session=9f2c; Path=/; HttpOnly; Secure' }];
+  const docHeaders = [{ name: 'Server', value: 'nginx/1.25.3' }, { name: 'X-Powered-By', value: 'Next.js' }, { name: 'Strict-Transport-Security', value: 'max-age=31536000' }, { name: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' https:; img-src * data:" }, { name: 'X-Content-Type-Options', value: 'nosniff' }, { name: 'Referrer-Policy', value: 'no-referrer-when-downgrade' }, { name: 'Set-Cookie', value: '_shop_session=9f2c; Path=/; HttpOnly; Secure' }];
   const gzip = { name: 'Content-Encoding', value: 'br' };
   const year = { name: 'Cache-Control', value: 'public, max-age=31536000, immutable' };
   const KB = 1024;
@@ -143,6 +143,7 @@ function visit(round) {
 visit(1);
 await call('pageInfo', { page: {
   url: TAB.url, title: 'Lamps · Lumen Supply', ts: Date.now(), scripts: [ORIGIN + '/_next/static/chunks/main-3f9a1c2b.js'], meta: { generator: 'Next.js' },
+  security: { csp: [], referrer: '', integrity: [], noIntegrity: ['https://www.googletagmanager.com/gtag/js?id=G-LUMEN1', 'https://static.hotjar.com/c/hotjar-3141592.js?sv=6'], inlineScripts: 2 },
   feeds: [{ href: ORIGIN + '/feeds/new-arrivals.rss', type: 'rss' }],
   forms: [{ method: 'POST', action: ORIGIN + '/account/login', fields: [{ name: 'email' }, { name: 'password', type: 'password' }, { name: 'csrf_token', hidden: true, value: 'Zk2p9Qe1' }] }],
   comments: ['TODO: remove /api/internal/debug before launch'], links: [], hiddenLinks: [{ href: ORIGIN + '/admin/preview', text: 'Preview' }], hiddenElements: [], dataUrls: [], text: 'Arc Floor Lamp Brass Desk Lamp',

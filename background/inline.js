@@ -48,6 +48,7 @@ export async function handlePageInfo({ page, inline, sender }) {
     comments: (page.comments || []).map(redactString),
     links: (page.links || []).map(redactUrl), hiddenLinks: page.hiddenLinks, hiddenElements: page.hiddenElements,
     dataUrls: page.dataUrls, inlineKinds: (inline || []).map((b) => b.kind), text: page.text,
+    security: page.security && { ...page.security, csp: (page.security.csp || []).map(redactString), integrity: (page.security.integrity || []).map(redactUrl), noIntegrity: (page.security.noIntegrity || []).map(redactUrl) },
   });
   captureCookies({ origin }).catch(() => {});
   return { inline: n };
