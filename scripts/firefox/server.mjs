@@ -1,14 +1,20 @@
 // Local test site for the real-Firefox check: JSON API, a GraphQL endpoint (introspection answers with
 // the fictional shop schema) and a WebSocket server written on raw sockets (no dependencies).
 // The page records what it receives in window.__t so the driver can check SiteLore didn't change it.
+import { gzipSync } from 'node:zlib';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
 const SCHEMA = fs.readFileSync(new URL('../preview/shop-schema.json', import.meta.url));
 
+const PACKED = gzipSync(`window.packed = [${Array.from({ length: 5000 }, (_, i) => (i * 7919) % 1000)}];`);
+const SIZED = Buffer.from(`window.sized = '${'lamp '.repeat(2000)}';`);
+export const WEIGHTS = { get '/'() { return Buffer.byteLength(PAGE); }, '/packed.js': PACKED.length, '/sized.js': SIZED.length };
+
 const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>loading</title>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Store","name":"Test Lamps"}</script></head>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Store","name":"Test Lamps"}</script>
+<script src="/packed.js"></script><script src="/sized.js"></script></head>
 <body><h1>Test Lamps</h1><p>A local page for SiteLore's Firefox check.</p>
 <script>
 const t = window.__t = { received: [], listener: 0, removed: 0, onmessage: 0, onmessageSame: false, opened: false, binary: 0, api: 0, gql: null, errors: [] };
@@ -47,6 +53,8 @@ export function startServer(port = 0) {
     server.asked.push(host);
     if (u.pathname === '/tracked') { res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['session_id=8f2c1d; HttpOnly; Path=/', 'theme=dark; Path=/tracked', 'visitor=1; Domain=lamps.test; Path=/'] }); res.end(tracked(server.address().port)); return; }
     if (u.pathname === '/t.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__trackers = (window.__trackers || 0) + 1;'); return; }
+    if (u.pathname === '/packed.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'content-encoding': 'gzip' }); res.end(PACKED); return; } // chunked: no length is sent
+    if (u.pathname === '/sized.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'content-length': SIZED.length }); res.end(SIZED); return; }
     if (u.pathname === '/ok.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__files = 1;'); return; }
     if (u.pathname === '/frame') { res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'ad=7; Path=/' }); res.end('<p>ad</p>'); return; }
     if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-powered-by': 'Express' }); res.end(PAGE); return; }

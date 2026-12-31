@@ -121,6 +121,14 @@
     };
   }
 
+  /** What each file weighed on the network, as the browser measured it for the page. Other sites have to allow
+   *  this for theirs. Firefox does not tell extensions, see transferSize() in lib/util.js. */
+  function collectSizes() {
+    return [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
+      .filter((e) => e.encodedBodySize > 0 && /^https?:/.test(e.name) && e.name.length < 2000)
+      .map((e) => [e.name.split('#')[0], e.encodedBodySize]).sort((a, b) => b[1] - a[1]).slice(0, 300);
+  }
+
   function collectHiddenElements() {
     // elements carrying data but not displayed: [hidden], display:none blocks with text, data-* attributes with URLs
     const out = [];
@@ -178,7 +186,7 @@
       page: {
         url: location.href, title: document.title, ts: Date.now(),
         scripts: safe(() => [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 200), []),
-        inlineScriptCount: safe(() => [...document.scripts].filter((s) => !s.src).length, 0), security: safe(collectSecurity, null),
+        inlineScriptCount: safe(() => [...document.scripts].filter((s) => !s.src).length, 0), security: safe(collectSecurity, null), sizes: safe(collectSizes, []),
         meta: safe(collectMeta, {}), feeds: safe(collectFeeds, []), forms: safe(collectForms, []), comments: safe(collectComments, []),
         links, hiddenLinks: hidden, hiddenElements: hiddenEls.elements, dataUrls: hiddenEls.dataUrls,
         text: (document.body?.innerText || '').slice(0, 100000),

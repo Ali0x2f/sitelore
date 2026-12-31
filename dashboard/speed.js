@@ -16,7 +16,7 @@ let picked = {};      // the load chosen in the menu: { origin, id }
 export async function speedView(ui) {
   const { origin, open } = ui.state;
   const [raw, pages] = await Promise.all([ui.load('getRequests', { limit: LIMIT }), ui.load('getPages')]);
-  const rows = readRows(raw);
+  const rows = readRows(raw, pages);
   const loads = pageLoads(rows, { pages, limit: LIMIT });
   const load = (picked.origin === origin && loads.find((l) => l.id === picked.id)) || defaultLoad(loads);
   const endpoints = new Map(ui.state.endpoints.map((e) => [e.id, e]));

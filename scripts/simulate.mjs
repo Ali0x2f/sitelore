@@ -72,7 +72,7 @@ function request({ url, type = 'xmlhttprequest', method = 'GET', status = 200, c
   wr.onHeadersReceived.fire({ requestId: id, statusCode: status, responseHeaders: [{ name: 'Content-Type', value: ct }, ...headers] });
   const f = filters.get(id);
   if (f) { filters.delete(id); if (body != null) f.ondata({ data: enc.encode(body).buffer }); f.onstop(); }
-  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: false, responseSize: body?.length || 100, timeStamp: now + 12, url });
+  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: false, responseSize: 0 /* as in Firefox, see transferSize() */, timeStamp: now + 12, url });
 }
 function round(v) {
   request({ url: ORIGIN + '/products', type: 'main_frame', ct: 'text/html; charset=utf-8', body: '<html></html>', headers: [

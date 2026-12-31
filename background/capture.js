@@ -188,7 +188,7 @@ const LISTENERS = {
     const ct = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-type');
     const cl = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-length');
     rec.contentType = ct?.value || '';
-    if (cl) rec.contentLength = Number(cl.value);
+    if (/^\d+$/.test(cl?.value || '')) rec.contentLength = Number(cl.value);
     rec.setCookies = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'set-cookie')
       .map((h) => (h.value || '').split('=')[0].trim()).filter(Boolean); // cookie NAMES only
     if (rec.type === 'main_frame') {
@@ -232,7 +232,7 @@ const LISTENERS = {
     rec.status = d.statusCode;
     rec.fromCache = d.fromCache;
     rec.ip = d.ip;
-    rec.size = d.responseSize ?? rec.contentLength;
+    rec.responseSize = d.responseSize;
     rec.duration = Math.round(d.timeStamp - rec.ts);
     rec.finalUrl = d.url;
     finish(rec);
