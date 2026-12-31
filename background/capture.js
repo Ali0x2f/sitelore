@@ -2,6 +2,7 @@
 import { originOf, safeUrl, isThirdParty, topUrlOf } from '../lib/util.js';
 import { wantsBody } from '../lib/classify.js';
 import { keepHeaders } from '../lib/security.js';
+import { authName } from '../lib/redact.js';
 import { getSettings } from './settings.js';
 import { wasBlocked } from './protect.js';
 
@@ -159,7 +160,7 @@ const LISTENERS = {
     const auth = [];
     for (const h of d.requestHeaders || []) {
       const k = h.name.toLowerCase();
-      if (k === 'authorization') auth.push((h.value || '').split(' ')[0].toLowerCase() || 'authorization');
+      if (k === 'authorization') auth.push(authName((h.value || '').trim().split(/\s/)[0]));
       else if (k === 'cookie') auth.push('cookie');
       else if (/^x-(api-key|auth|access-token|csrf|xsrf)/.test(k)) auth.push(k);
       if (k === 'content-type') rec.reqContentType = h.value;
