@@ -178,6 +178,32 @@ await call('fullCheck', { origin: ORIGIN }).catch((e) => console.warn(e.message)
 await call('gqlIntrospect', { origin: ORIGIN, url: ORIGIN + '/graphql' }).catch((e) => console.warn(e.message));
 await sleep(1800);
 
+// ------------------------------------------------------------------ more sites, for the start page only (home=one: just the shop)
+if (params.has('home') && params.get('home') !== 'one') {
+  const kb = await import('/background/kb.js');
+  const GA = ['www.google-analytics.com', 'tracker']; const ADS = ['securepubads.g.doubleclick.net', 'tracker']; const META = ['connect.facebook.net', 'tracker'];
+  const HOTJAR = ['static.hotjar.com', 'tracker']; const FONTS = ['fonts.gstatic.com', 'font']; const JSD = ['cdn.jsdelivr.net', 'script']; const CRITEO = ['static.criteo.net', 'tracker'];
+  const DAYS = 86400000;
+  const more = [
+    { host: 'harbourpost.example', days: 0.1, requests: 1840, pages: 9, kb: 21400, score: [52, 'sketchy', { tracking: 35, input: 10, fingerprinting: 7 }], others: [GA, ADS, META, CRITEO, HOTJAR, FONTS], tech: { WordPress: '6.7.1', PHP: '', 'Google Analytics': '' }, headers: [1, 0, 0], paths: ['/wp-json/wp/v2/posts', '/wp-json/wp/v2/comments', '/newsletter/subscribe'], fields: { email: 'a@b.example', topics: ['harbour'] } },
+    { host: 'tinykitchen.example', days: 2, requests: 412, pages: 6, kb: 9800, score: [24, 'watch', { tracking: 20, libraries: 4 }], others: [GA, META, JSD], tech: { jQuery: '3.4.1', Bootstrap: '4.6.2' }, headers: [1, 1, 0], vulnerable: ['jQuery', '3.4.1'], paths: ['/api/recipes/{id}', '/api/recipes/search?q', '/api/comments'], fields: { title: 'Soup', author: { name: 'Mo', email: 'mo@tinykitchen.example' } } },
+    { host: 'my.northbank.example', days: 5, requests: 133, pages: 4, kb: 1900, score: [3, 'clean', { code: 3 }], others: [], tech: { Java: '', Angular: '17.3.0' }, headers: [1, 1, 1], paths: ['/api/accounts', '/api/accounts/{id}/transactions', '/api/session'], fields: { iban: 'x', balance: 12 } },
+    { host: 'trailmaps.example', days: 17, requests: 265, pages: 3, kb: 14600, others: [GA, FONTS, JSD], tech: { 'Vue.js': '3.4.21', nginx: '' }, headers: [1, 0, 0], paths: ['/tiles/{id}/{id}/{id}', '/api/v1/routes', '/api/v1/elevation?lat&lon'], fields: { route: { length: 12, email: 'x@y.example' } } },
+    { host: 'oldforum.example', days: 131, requests: 74, pages: 5, kb: 1200, score: [12, 'clean', { libraries: 8, tracking: 4 }], others: [GA], tech: { jQuery: '1.12.4', phpBB: '3.2' }, headers: [0, 0, 0], vulnerable: ['jQuery', '1.12.4'], paths: ['/viewtopic.php?t', '/ucp.php?mode'], fields: null },
+  ];
+  const { infer } = await import('/lib/schema.js');
+  for (const s of more) {
+    const origin = `https://${s.host}`; const ts = Date.now() - s.days * DAYS;
+    const hosts = { [s.host]: { count: s.requests - s.others.length * 6, bytes: s.kb * 1000, thirdParty: false, categories: { document: s.pages, api: 20 } } };
+    for (const [host, kind] of s.others) hosts[host] = { count: 6, bytes: 42000, thirdParty: true, categories: { [kind]: 6 } };
+    await kb.put('sites', { origin, firstSeen: ts - DAYS, lastSeen: ts, requestCount: s.requests, hosts, tech: Object.fromEntries(Object.entries(s.tech).map(([name, version]) => [name, { kind: 'other', version }])), assets: {}, categories: { document: s.pages }, cookies: [], usage: {},
+      securityHeaders: { 'strict-transport-security': s.headers[0] ? 'max-age=31536000' : null, 'content-security-policy': s.headers[1] ? "default-src 'self'" : null, 'x-frame-options': s.headers[2] ? 'DENY' : null },
+      ...(s.score ? { sketchyScore: { score: s.score[0], level: s.score[1], breakdown: s.score[2], ts }, lastCheck: ts } : {}) });
+    await kb.putMany('endpoints', s.paths.map((template, i) => ({ id: `${s.host}-${i}`, origin, method: 'GET', template, category: 'api', host: s.host, thirdParty: false, hits: 6 - i, statuses: { 200: 6 - i }, contentTypes: ['application/json'], examples: [], sources: ['network'], auth: [], reqHeaderNames: [], pages: ['/'], firstSeen: ts, lastSeen: ts, schema: s.fields && infer(s.fields), schemaHash: '' })));
+    if (s.vulnerable) await kb.put('findings', { id: `${s.host}-v`, origin, source: 'sketchy', type: 'sketchy:vulnerable-library', category: 'libraries', severity: 'medium', ts, title: `${s.vulnerable.join(' ')}: 2 known vulnerabilities, fixed in 3.5.0`, detail: '', vuln: { name: s.vulnerable[0], version: s.vulnerable[1], severity: 'medium', fixed: '3.5.0', count: 2, list: [] } });
+  }
+}
+
 // ------------------------------------------------------------------ render the real page
 const view = params.get('view') || 'dashboard';
 const page = ['popup', 'options', 'welcome'].includes(view) ? view : 'dashboard';
