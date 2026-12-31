@@ -109,14 +109,16 @@ export const handlers = {
   },
   async wipeSite({ origin }) {
     // capture stops too, otherwise an open tab would start filling the site again at once
-    const { enabledSites, captureAll, vulnMuted } = await getSettings();
+    const { enabledSites, captureAll, vulnMuted, blockSites, blockExcept } = await getSettings();
     if (enabledSites.includes(origin)) await setEnabled(origin, false);
     forgetSite(origin);
     await pipeline.flush();
     await kb.wipeSite(origin);
     forgetSite(origin);
     const muted = vulnMuted.includes(origin) ? ' Its vulnerability alerts stay muted, see Settings.' : '';
-    return { ok: true, message: `Deleted everything stored for ${origin}.${muted}${captureAll ? ' "Capture on every site" is on, so visiting it records it again.' : ''}` };
+    // forgetting this quietly would let the trackers back in
+    const choice = [...blockSites, ...blockExcept].includes(origin) ? ' Your choice about its trackers is kept, see Settings.' : '';
+    return { ok: true, message: `Deleted everything recorded for ${origin}.${muted}${choice}${captureAll ? ' "Capture on every site" is on, so visiting it records it again.' : ''}` };
   },
   getSettings: () => getSettings(),
   saveSettings: ({ patch }) => saveSettings(patch),

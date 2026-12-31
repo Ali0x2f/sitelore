@@ -4,6 +4,7 @@
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { isEnabled } from './settings.js';
+import { blocks } from './protect.js';
 import { absorbFrame, countDropped } from '../lib/wsframes.js';
 import { templateUrl } from '../lib/template.js';
 import { safeUrl, originOf, isThirdParty, truncate } from '../lib/util.js';
@@ -29,7 +30,7 @@ export async function handleFrames({ frames = [], sockets = [], page, sender }) 
 
   for (const m of sockets.slice(0, 50)) {
     const u = safeUrl(m.url);
-    if (!u || !/^wss?:$/.test(u.protocol)) continue;
+    if (!u || !/^wss?:$/.test(u.protocol) || blocks(top, u.href)) continue;
     const key = `${tabKey}:${m.s}`;
     let ref = socketsByTab.get(key);
     if (!ref) {

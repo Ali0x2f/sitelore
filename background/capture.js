@@ -1,8 +1,9 @@
 // Network capture: metadata for EVERY request, bodies only for text/API responses.
-import { originOf, safeUrl, isThirdParty } from '../lib/util.js';
+import { originOf, safeUrl, isThirdParty, topUrlOf } from '../lib/util.js';
 import { wantsBody } from '../lib/classify.js';
 import { keepHeaders } from '../lib/security.js';
 import { getSettings } from './settings.js';
+import { wasBlocked } from './protect.js';
 
 const pending = new Map();   // requestId -> record
 const chains = new Map();    // requestId -> redirects so far (every hop reuses the request id)
@@ -22,15 +23,6 @@ let sink = () => {};
 // settings are read synchronously inside the (blocking) listeners
 let settingsCache = { bodyCapBytes: 2 * 1024 * 1024, captureAll: false, enabledSites: [] };
 const isCaptured = (origin) => settingsCache.captureAll || (settingsCache.enabledSites || []).includes(origin);
-
-/** The page a request belongs to. The browser's own answer comes first: the last URL opened in a tab
- *  may have been a download, which leaves the old page in place. */
-function topUrlOf(d) {
-  if (d.type === 'main_frame') return d.url;
-  const frames = d.frameAncestors || [];
-  const own = d.frameId === 0 ? d.documentUrl : frames[frames.length - 1]?.url;
-  return [own, tabTop.get(d.tabId), d.documentUrl, d.originUrl].find((u) => originOf(u));
-}
 
 const bare = (u) => (u || '').split('#')[0];
 
@@ -144,7 +136,7 @@ const LISTENERS = {
     if (d.incognito) return; // private windows are never recorded
     if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
     const load = loadOf(d);
-    const topUrl = topUrlOf(d);
+    const topUrl = topUrlOf(d, tabTop.get(d.tabId));
     const origin = originOf(topUrl);
     const chain = chains.get(d.requestId) || [];
     chains.delete(d.requestId);
@@ -250,6 +242,7 @@ const LISTENERS = {
     chains.delete(d.requestId);
     const rec = pending.get(d.requestId);
     if (!rec) return;
+    if (wasBlocked(d.requestId)) { pending.delete(d.requestId); return; } // SiteLore stopped it: no failure, and nobody was contacted
     rec.error = d.error;
     rec.completed = true;
     rec.bodyDone = true;

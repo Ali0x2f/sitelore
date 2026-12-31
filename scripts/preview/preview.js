@@ -33,14 +33,14 @@ globalThis.browser = {
   contentScripts: { register: async () => ({ unregister: async () => {} }) },
   permissions: { contains: async () => false, request: async () => false },
   cookies: {
-    getAll: async () => [
+    getAll: async (q) => (q?.partitionKey || /container/.test(q?.storeId || '') ? [] : [
       { name: '_shop_session', value: '9f2c41d7e0a84b3c', domain: 'shop.example', path: '/', httpOnly: true, secure: true, sameSite: 'lax', session: true, hostOnly: true, storeId: '0' },
       { name: 'cart_id', value: 'c_7Hq2Lm', domain: 'shop.example', path: '/', httpOnly: false, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 14 * 86400, hostOnly: true, storeId: '0' },
       { name: 'csrf_token', value: 'Zk2p9Qe1', domain: 'shop.example', path: '/', httpOnly: false, secure: true, sameSite: 'strict', session: true, hostOnly: true, storeId: '0' },
       { name: '_ga', value: 'GA1.1.18273645.1766300000', domain: '.shop.example', path: '/', httpOnly: false, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 400 * 86400, hostOnly: false, storeId: '0' },
       { name: 'consent', value: '{"ads":false,"analytics":true}', domain: 'shop.example', path: '/', httpOnly: false, secure: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 180 * 86400, hostOnly: true, storeId: '0' },
       { name: 'ff_new_checkout', value: '1', domain: 'shop.example', path: '/', httpOnly: false, secure: true, sameSite: 'lax', session: true, hostOnly: true, storeId: '0' },
-    ],
+    ]),
     onChanged: ev(),
   },
   webRequest: {
@@ -78,8 +78,9 @@ function request({ url, type = 'xmlhttprequest', method = 'GET', status = 200, c
   const id = String(redirect === 'to' ? rid : ++rid);
   const now = clock + at;
   const wr = browser.webRequest;
-  wr.onBeforeRequest.fire({ requestId: id, tabId: TAB.id, url, method, type, timeStamp: now, frameId: 0, documentUrl: type === 'main_frame' ? undefined : page, originUrl: page,
+  const answers = wr.onBeforeRequest.fire({ requestId: id, tabId: TAB.id, frameId: 0, url, method, type, timeStamp: now, documentUrl: type === 'main_frame' ? undefined : page, originUrl: page,
     requestBody: reqBody ? { raw: [{ bytes: enc.encode(reqBody).buffer }] } : undefined });
+  if (answers.some((r) => r?.cancel)) { wr.onErrorOccurred.fire({ requestId: id, tabId: TAB.id, url, type, error: 'NS_ERROR_ABORT', timeStamp: now + 1 }); return; }
   wr.onSendHeaders.fire({ requestId: id, requestHeaders: [...(auth ? [{ name: 'Cookie', value: '_shop_session=…' }] : []), ...(url.includes('/graphql') ? [{ name: 'Authorization', value: 'Bearer eyJ…' }, { name: 'X-Shop-Client', value: 'web/4.12' }] : [])] });
   if (error) { wr.onErrorOccurred.fire({ requestId: id, error, timeStamp: now + took }); return; }
   wr.onHeadersReceived.fire({ requestId: id, statusCode: status, timeStamp: now + wait, responseHeaders: [{ name: 'Content-Type', value: ct }, ...headers] });
@@ -179,6 +180,12 @@ await call('fullCheck', { origin: ORIGIN }).catch((e) => console.warn(e.message)
 await call('gqlIntrospect', { origin: ORIGIN, url: ORIGIN + '/graphql' }).catch((e) => console.warn(e.message));
 await sleep(1800);
 
+// protection states for layout checks: protect=on (blocking, page loaded again) or protect=none (a page without trackers)
+if (params.get('protect') === 'on') { await call('setBlocking', { origin: ORIGIN, on: true, tabId: TAB.id }); visit(2); request({ url: 'https://o4501.ingest.sentry.io/api/1/envelope/', method: 'POST' }); }
+if (params.get('protect') === 'none') request({ url: TAB.url, type: 'main_frame', ct: 'text/html', body: '<html></html>', page: TAB.url });
+
+if (params.has('new')) await call('wipeSite', { origin: ORIGIN }); // the page as it is before recording
+
 // ------------------------------------------------------------------ more sites, for the start page only (home=one: just the shop)
 if (params.has('home') && params.get('home') !== 'one') {
   const kb = await import('/background/kb.js');
@@ -220,6 +227,7 @@ document.body.className = doc.body.className;
 if (page === 'dashboard' && !params.has('home')) location.hash = '#' + encodeURIComponent(ORIGIN);
 await import(`/${page}/${page}.js`);
 await sleep(1500);
+if (page === 'popup' && params.has('click')) for (const sel of params.get('click').split(',')) { document.querySelector(sel)?.click(); await sleep(400); }
 if (page === 'dashboard') {
   const open = params.get('open'); // comma-separated data-k values to expand in the Summary
   if (open) { for (const k of open.split(',')) { const d = document.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; } }

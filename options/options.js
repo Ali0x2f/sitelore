@@ -80,7 +80,7 @@ function showSites(list) {
 function showBlocked() {
   const all = $('blockAll').checked;
   const list = all ? settings.blockExcept : settings.blockSites;
-  $('blockTitle').textContent = all ? 'Sites where trackers are allowed' : 'Sites where trackers are blocked';
+  $('blockTitle').textContent = all ? 'Sites where nothing is blocked' : 'Sites where trackers are blocked';
   fill($('blockBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
     h('button', { class: 'link', 'aria-label': `Remove ${o}`, onclick: async () => {
       const key = all ? 'blockExcept' : 'blockSites';

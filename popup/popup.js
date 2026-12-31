@@ -26,6 +26,7 @@ async function currentOrigin() {
 
 // ---------------------------------------------------------------- the answer: verdict, problems, one next step
 let seq = 0;
+let placed = false; // the order of the popup is settled
 async function render() {
   const mine = ++seq;
   if (!origin) {
@@ -36,6 +37,7 @@ async function render() {
   $('origin').textContent = origin.replace(/^https?:\/\//, '');
   if (tab.incognito) { // never recorded, so there is nothing to switch on here
     $('recordLabel').hidden = true;
+    protectFirst();
     say('Private window', 'SiteLore does not record private windows.');
     return;
   }
@@ -56,13 +58,23 @@ async function render() {
     say('Nothing recorded yet', 'Reload the page to record it from the start.');
     step('Reload the page', reload);
   } else {
+    protectFirst(); // the one thing known about a page that is not recorded
     say('Not recorded yet', 'Record this site to see what it does while you browse it. Everything stays on this device.');
     step('Record and reload', reload);
   }
   renderProblems();
 }
 
-function say(title, text, score) { $('verdict').textContent = title; $('meta').textContent = text; fill($('risk'), riskScale(score)); }
+/** Once, before the first draw: nothing jumps when recording is switched on later. */
+function protectFirst() {
+  if (placed) return;
+  $('protect').classList.add('first');
+  $('verdict').before($('protect'));
+  $('verdict').classList.add('second');
+}
+
+function say(title, text, score) {
+  placed = true; $('verdict').textContent = title; $('meta').textContent = text; fill($('risk'), riskScale(score)); }
 
 function step(label, run) {
   $('main').hidden = false;
