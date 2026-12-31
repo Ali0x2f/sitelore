@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0 — 2026-12-31
+
+### New
+- **Tracker protection.** The popup shows which companies track you on any page, recorded or not, and one switch blocks them on that site. Settings can block them on every site. Off by default. Sign-in, payments, chat and error reports are left alone, and blocked requests never count against the site.
+- **Delete what a site stored.** The popup counts the site's cookies and saved items and deletes them after you confirm.
+- **Your sites.** The dashboard starts with all recorded sites and the companies that can link your visits between them. It searches every site for a domain, address, technology or field name, compares two sites, and deletes sites you have not visited for 90 days.
+- **Speed.** What a page load consists of, how long it takes and what would make it faster, with evidence and estimated savings. Also a timeline of every request, the slowest addresses, and size by kind and company.
+- **Security.** Checks on encryption, headers, cookies, libraries and more, each with what was seen and how to fix it. It writes the missing settings for nginx, Apache, Caddy, Cloudflare, Netlify, Express and Next.js, and drafts a content security policy from real traffic, as a trial version first.
+- **Quick search.** `Ctrl+K` finds sites, sections, addresses, technologies and findings.
+- **Copy a request as code:** curl, JavaScript, Python or PowerShell. Logins are replaced by placeholders.
+- **TypeScript types and HAR** in the Export menu.
+- **Keyboard shortcuts.** Press `?` in the dashboard for the list.
+- **A welcome page** opens once after installation and explains the first steps.
+
+### Changed
+- **A new look:** a new icon, one accent colour, a header that stays the same on every page, settings with a side navigation, and a risk scale instead of a bare number.
+- The Facebook pixel (`facebook.com/tr`) counts as a tracker in recordings too.
+- The README is written for three readers: people who browse, people who run a website, and people who write software.
+
+### Fixed
+- **A login token could be kept in the records.** When a site sends an `Authorization` header that is only a token, without a word such as `Bearer` before it, SiteLore stored it, in lower case, as the kind of login. It showed in the details of an address, in exports and in what is sent to an AI provider if you set one up. Only the kind of login is kept now, and updating removes stored ones. **Check files you exported earlier before you share them.**
+- **Sizes of responses.** They were always 0 B, because Firefox does not give extensions the real number. SiteLore now takes them from the server's answer, the data it reads, and the page's own measurements. Requests recorded earlier stay without a size.
+
 ## 0.5.0 — 2026-12-29
 
 ### Changed

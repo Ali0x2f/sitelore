@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "SiteLore",
-  "version": "0.5.0",
-  "description": "Map every request, API endpoint and JSON on a website into a local AI-powered knowledge base, and uncover hidden endpoints, fields and feeds.",
+  "version": "0.6.0",
+  "description": "See who tracks you, block them and understand any website. Requests, APIs, speed and security for developers. All on your device.",
   "homepage_url": "https://github.com/Ali0x2f/sitelore",
   "browser_specific_settings": {
     "gecko": {
