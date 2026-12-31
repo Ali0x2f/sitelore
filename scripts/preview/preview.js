@@ -236,5 +236,12 @@ if (page === 'dashboard') {
   await sleep(1200);
   const click = params.get('click');
   if (click) { document.querySelector(click)?.click(); await sleep(900); }
+  const key = params.get('key'); // a shortcut, such as ctrl+k or ?, and what to type after it
+  if (key) {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: key.replace('ctrl+', ''), ctrlKey: key.startsWith('ctrl+'), bubbles: true, cancelable: true }));
+    if (params.has('type')) { document.activeElement.value = params.get('type'); document.activeElement.dispatchEvent(new Event('input')); }
+    await sleep(600);
+  }
 }
 document.title = 'READY';
+globalThis.previewReady = true; // the dashboard writes its own title again at the next refresh

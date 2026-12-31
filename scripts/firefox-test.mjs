@@ -238,7 +238,7 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
 
   // dashboard tabs render; screenshots
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const tab of ['summary', 'traffic', 'traffic/trackers', 'traffic/graphql', 'traffic/live', 'traffic/pages', 'traffic/requests', 'storage', 'changes', 'ask']) {
+  for (const tab of ['summary', 'traffic', 'traffic/trackers', 'traffic/graphql', 'traffic/live', 'traffic/pages', 'traffic/requests', 'storage', 'speed', 'security', 'changes', 'ask']) {
     mark = logs.length;
     await extNav(`${EXT}/popup/popup.css`);
     await extNav(`${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`);
@@ -253,6 +253,46 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
     const shot = await bidi('browsingContext.captureScreenshot', { context: extTab });
     fs.writeFileSync(path.join(SHOTS, `${tab.replace('/', '-')}.png`), Buffer.from(shot.data, 'base64'));
   }
+
+  // pages that belong to no site
+  for (const [name, page, expected] of [['start', 'dashboard/dashboard.html#home', 'Your '], ['welcome', 'welcome/welcome.html', 'SiteLore'], ['settings', 'options/options.html', 'Tracker protection']]) {
+    mark = logs.length;
+    await extNav(`${EXT}/popup/popup.css`);
+    await extNav(`${EXT}/${page}`);
+    await sleep(1200);
+    const errs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
+    const { text, wide } = await evaluate(extTab, `({ text: document.body.innerText, wide: document.documentElement.scrollWidth > innerWidth })`);
+    ok(`${name} page renders`, text.includes(expected) && !wide && !errs.length && !/\bnull\b|\bundefined\b|\bNaN\b|\[object|could not be shown/.test(text), errs.join(' | ') || JSON.stringify({ wide, text: text.slice(0, 200) }));
+    const shot = await bidi('browsingContext.captureScreenshot', { context: extTab });
+    fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(shot.data, 'base64'));
+  }
+
+  // ---------------------------------------------------------- developer tools
+  const press = (...keys) => bidi('input.performActions', { context: extTab, actions: [{ type: 'key', id: 'kb', actions: [...keys.map((value) => ({ type: 'keyDown', value })), ...keys.reverse().map((value) => ({ type: 'keyUp', value }))] }] });
+  mark = logs.length;
+  await extNav(`${EXT}/popup/popup.css`);
+  await extNav(`${EXT}/dashboard/dashboard.html#${encodeURIComponent(LOCAL)}`);
+  await sleep(1200);
+  await press('\uE009', 'k'); // Ctrl+K
+  await sleep(600);
+  for (const c of 'items') await press(c);
+  await sleep(400);
+  const quick = await evaluate(extTab, `({ open: !!document.querySelector('dialog.quick[open]'), typed: document.querySelector('dialog.quick input')?.value, first: document.querySelector('#quickList li')?.innerText || '' })`);
+  ok('Ctrl+K finds an address by typing', quick.open && quick.typed === 'items' && quick.first.includes('/api/items/{id}'), JSON.stringify(quick));
+  await press('\uE007'); // Enter
+  await sleep(900);
+  const dev = await evaluate(extTab, `({ closed: !document.querySelector('dialog.quick'), code: document.querySelector('.dev pre')?.innerText || '', types: [...document.querySelectorAll('.dev details pre')].map((x) => x.textContent).join('') })`);
+  ok('an address can be copied as code and as types', dev.closed && dev.code.startsWith('curl ') && dev.code.includes('/api/items/') && /price\??: number/.test(dev.types), JSON.stringify(dev));
+  const made = await evaluate(extTab, `(async () => {
+    const [{ toHAR }, { apiTypes }] = await Promise.all([import('/lib/har.js'), import('/lib/typescript.js')]);
+    const data = await browser.runtime.sendMessage({ type: 'exportSite', origin: ${JSON.stringify(LOCAL)} });
+    const { entries } = toHAR(data).log;
+    const page = entries.find((e) => new URL(e.request.url).pathname === '/sized.js');
+    return { entries: entries.length, size: page?.response.bodySize, types: apiTypes(data).count };
+  })()`);
+  ok('HAR and TypeScript are made from the recording', made.entries > 5 && made.size === WEIGHTS['/sized.js'] && made.types >= 1, JSON.stringify(made));
+  const devErrs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
+  ok('the developer tools log no errors', !devErrs.length, devErrs.join(' | '));
 
   // ---------------------------------------------------------- summary, routing, state
   const dash = (js) => evaluate(extTab, js);

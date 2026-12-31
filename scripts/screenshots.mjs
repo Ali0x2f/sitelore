@@ -70,6 +70,11 @@ const SHOTS = [
   ['requests', 'view=dashboard&tab=traffic/requests', 390, 900, true],
   ['security-narrow', 'view=dashboard&tab=security', 390, 1000, true],
   ['drawer', 'view=dashboard&tab=traffic&click=.traffic .link:not([aria-expanded])', 1280, 900, true],
+  ['drawer-narrow', 'view=dashboard&tab=traffic&click=.traffic .link:not([aria-expanded])', 390, 1600, true],
+  ['palette', 'view=dashboard&key=ctrl%2Bk&type=cart', 1280, 900, true],
+  ['palette-narrow', 'view=dashboard&key=ctrl%2Bk&type=cart', 390, 800, true],
+  ['palette-home', 'view=dashboard&home&key=/', 1280, 900, true],
+  ['shortcuts', 'view=dashboard&key=?', 1280, 900, true],
 ];
 // Chromium over the DevTools protocol: wait until the page sets document.title = 'READY', then capture.
 if (typeof WebSocket !== 'function') { console.error('Needs a global WebSocket: Node 22+, or Node 20 with --experimental-websocket'); process.exit(1); }
@@ -96,7 +101,7 @@ async function shoot(name, query, w, h) {
     if (process.env.SCHEME) await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.SCHEME }] });
     await c.send('Page.navigate', { url: `${origin}/scripts/preview/preview.html?${query}` });
     let title = '';
-    for (let i = 0; i < 240 && title !== 'READY'; i++) { await sleep(500); title = (await c.send('Runtime.evaluate', { expression: 'document.title' })).result.value; }
+    for (let i = 0; i < 240 && title !== 'READY'; i++) { await sleep(500); title = (await c.send('Runtime.evaluate', { expression: 'globalThis.previewReady ? "READY" : document.title' })).result.value; }
     if (title !== 'READY') throw new Error('page did not finish in 120 s');
     const { data } = await c.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));

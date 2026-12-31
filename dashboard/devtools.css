@@ -1,1 +1,29 @@
-/* Copy as code, quick search */
+/* Copy as code, in the details panel */
+.dev-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dev-bar h3, .dev-bar p { flex: 1; min-width: 180px; }
+.dev-bar h3 { margin: 0; min-width: 100px; }
+.dev { margin: 20px 0 12px; }
+.dev .small p { margin: 4px 0; }
+.dev details { margin-top: 12px; }
+.dev summary { font-weight: 600; }
+
+/* Quick search and the list of shortcuts */
+.quick { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: min(560px, calc(100vh - 24px)); margin: min(12vh, 100px) auto auto; padding: 0; border: 1px solid var(--control); border-radius: var(--radius); background: var(--bg); color: var(--ink); }
+.quick[open] { display: flex; flex-direction: column; }
+.quick::backdrop { background: rgb(0 0 0 / .35); }
+.quick-top { display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+.quick-top input, .quick-top h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; }
+.quick ul { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 4px; list-style: none; }
+.quick li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 8px; border-radius: var(--radius); cursor: pointer; }
+.quick li:hover { background: var(--hover); }
+.quick li[aria-selected=true] { background: var(--accent); color: var(--on-accent); }
+.quick li[aria-selected=true] .muted { color: inherit; }
+.quick .what { min-width: 0; overflow-wrap: anywhere; }
+.quick .what .muted { margin-left: 6px; font-family: var(--sans); font-size: 13px; }
+.quick .kind { flex: none; font-size: 13px; }
+.quick > p { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); }
+.keys { overflow: auto; }
+.keys table { width: calc(100% - 24px); margin: 4px 12px; }
+.keys tr:last-child > * { border-bottom: 0; }
+.keys th { width: 130px; white-space: nowrap; }
+.keys kbd { display: inline-block; min-width: 24px; padding: 1px 6px; border: 1px solid var(--control); border-radius: var(--radius); font: 12.5px/1.45 var(--mono); text-align: center; }
