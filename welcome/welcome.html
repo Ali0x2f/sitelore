@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Welcome to SiteLore</title>
+  <link rel="icon" href="../icons/icon.svg">
+  <link rel="stylesheet" href="../ui/theme.css">
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <main>
+    <p class="brand"><img src="../icons/icon.svg" alt="">SiteLore</p>
+    <h1>See what websites do while you use them</h1>
+    <p class="lead">Click the SiteLore button in the toolbar on any website. You see right away who tracks you there, whether it runs software with known weaknesses, and what it is built with.</p>
+
+    <h2>Start with these settings</h2>
+    <label class="check"><input type="checkbox" id="blockAll"><span>Block trackers on every site<small>Stops requests to companies known for following visitors. You can allow them for a single site in the popup.</small></span></label>
+    <label class="check"><input type="checkbox" id="notify" checked><span>Tell me when a site uses software with serious known weaknesses<small>A Firefox notification, once per site. The check runs on this device.</small></span></label>
+    <p id="saved" class="muted" role="status">Changes are saved at once.</p>
+
+    <h2>Want to know more about a site?</h2>
+    <p>Switch on <b>Record</b> in the popup, reload the page and use the site for a moment. SiteLore then keeps a record on this device and explains it.</p>
+    <table>
+      <tbody>
+        <tr><th scope="row">If you just browse</th><td>A verdict in plain words, who hears about your visit, what is kept in your browser, and what you can do about it.</td></tr>
+        <tr><th scope="row">If you run a website</th><td>Why it is slow, which security settings are missing, with the configuration to copy, and what changed since the last visit.</td></tr>
+        <tr><th scope="row">If you write software</th><td>Every request, API endpoint, GraphQL operation and live message, with types, code snippets, OpenAPI, Postman and HAR export.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Your data stays here</h2>
+    <p>Nothing about you or the sites you visit is sent to us or anyone else. Private windows are never recorded. SiteLore downloads public lists of technologies and known vulnerabilities from GitHub; AI is optional and off.</p>
+    <p class="links"><a href="../options/options.html">All settings</a> <a href="https://github.com/Ali0x2f/sitelore" target="_blank" rel="noopener">Help and source code</a></p>
+  </main>
+  <script type="module" src="welcome.js"></script>
+</body>
+</html>

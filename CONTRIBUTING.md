@@ -24,7 +24,7 @@ You can also load it by hand: open `about:debugging#/runtime/this-firefox`, clic
 | A well-known path for the prober | `WELL_KNOWN` in `background/discover.js` |
 | An AI provider | `PROVIDERS` in `background/llm/index.js` |
 
-The [architecture section](README.md#-architecture) of the README explains what each folder does.
+The [architecture section](README.md#architecture) of the README explains what each folder does.
 
 ## Ground rules
 

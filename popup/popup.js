@@ -1,8 +1,10 @@
 import { send, h, fill } from '../ui/api.js';
 import { logo } from '../ui/logo.js';
+import { riskScale } from '../ui/risk.js';
 import { loadVulns, vulnOf, vulnTag } from '../ui/vuln.js';
 import { categoryRank } from '../lib/techdb.js';
 import { listOf } from '../lib/summary.js';
+import { renderProtect } from './protect.js';
 
 const $ = (id) => document.getElementById(id);
 const PROBLEMS_SHOWN = 4;
@@ -47,8 +49,8 @@ async function render() {
   verdict = st.site?.requestCount ? sum : null;
   if (verdict) {
     const v = verdict.verdict;
-    say(v.title, v.score != null ? `Risk ${v.score} of 100` : v.text);
-    if (verdict.needsCheck && v.score != null) $('meta').append('. ', h('button', { class: 'link', id: 'check', title: 'There is new activity since the last check. Runs on this device.', onclick: check }, 'Check again'));
+    say(v.title, v.score != null ? '' : v.text, v.score);
+    if (verdict.needsCheck && v.score != null) $('meta').append('There is new activity. ', h('button', { class: 'link', id: 'check', title: 'Runs on this device and takes a few seconds', onclick: check }, 'Check again'));
     step(verdict.total > 1 ? `See all ${verdict.total} findings` : 'Open the summary', () => send('openDashboard', { origin }).then(() => window.close()));
   } else if (enabled) {
     say('Nothing recorded yet', 'Reload the page to record it from the start.');
@@ -60,7 +62,7 @@ async function render() {
   renderProblems();
 }
 
-function say(title, text) { $('verdict').textContent = title; $('meta').textContent = text; }
+function say(title, text, score) { $('verdict').textContent = title; $('meta').textContent = text; fill($('risk'), riskScale(score)); }
 
 function step(label, run) {
   $('main').hidden = false;
@@ -145,6 +147,7 @@ $('toggle').addEventListener('change', async (e) => {
   try { await send('toggleCapture', { origin, on }); flash(on ? '' : 'Recording is off. What was recorded is kept.'); } catch (err) { failed(err); }
   render().catch(failed);
 });
+$('all').addEventListener('click', () => send('openDashboard', {}).then(() => window.close()).catch(failed));
 $('opts').addEventListener('click', () => browser.runtime.openOptionsPage());
 browser.tabs.onUpdated.addListener((id, info) => {
   if (id === tab?.id && info.status === 'complete') { flash(''); render().catch(failed); setTimeout(() => glance().catch(failed), 800); }
@@ -159,3 +162,4 @@ origin = await currentOrigin();
 render().catch(failed);
 renderMute().catch(failed);
 glance().catch(failed);
+if (origin) renderProtect($('protect'), { origin, tab, flash, failed }).catch(failed);

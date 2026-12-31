@@ -19,6 +19,9 @@ import * as graphql from './graphql.js';
 import { summarize } from '../lib/summary.js';
 import { maskValue } from '../lib/storage.js';
 import { syncContentScripts, injectNow } from './injector.js';
+import './welcome.js';
+import * as protect from './protect.js';
+import * as overview from './overview.js';
 import { testProvider, PROVIDERS } from './llm/index.js';
 
 // Work on a site needs a record of it; asking for an uncaptured one must not create an empty entry.
@@ -165,8 +168,7 @@ export const handlers = {
   },
 };
 
-/** Later modules register extra handlers here. */
-export function register(extra) { Object.assign(handlers, extra); }
+Object.assign(handlers, protect.handlers, overview.handlers);
 
 // Web pages only ever reach us through our content scripts, and those send nothing but these.
 const FROM_PAGES = new Set(['pageInfo', 'storageSnapshot', 'watchEvents', 'techSpec', 'pageTech', 'wsFrames']);
@@ -209,6 +211,7 @@ browser.tabs.onActivated.addListener(updateBadge);
 browser.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status === 'complete') updateBadge(); });
 
 alerts.start();
+protect.start();
 
 // Ollama rejects requests carrying a moz-extension:// Origin unless OLLAMA_ORIGINS is set.
 // Strip Origin from our own (tabId -1) calls to localhost so it works out of the box.

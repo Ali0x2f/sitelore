@@ -2,6 +2,7 @@
 // lib/summary.js; this file only draws them.
 import { h, timeAgo } from '../ui/api.js';
 import { logo } from '../ui/logo.js';
+import { riskScale } from '../ui/risk.js';
 import { vulnOf } from '../ui/vuln.js';
 import { companiesOf } from '../lib/summary.js';
 import { techCategory, categoryRank } from '../lib/techdb.js';
@@ -25,7 +26,7 @@ export function summaryView(s, ui) {
   const v = s.verdict;
 
   // ---- the answer
-  const top = [h('h1', {}, v.title), h('p', {}, v.score != null ? `${v.text.replace(/ Based on .*$/, '')} Risk ${v.score} of 100, from ${s.counts.requests.toLocaleString()} requests.` : v.text), nextStep(s, ui)];
+  const top = [h('h1', {}, v.title), riskScale(v.score), h('p', {}, v.text), nextStep(s, ui)];
   if (!s.counts.requests) return h('div', { class: 'summary' }, h('div', {}, ...top));
 
   // ---- what we found

@@ -1,6 +1,6 @@
 // Render README/AMO screenshots of the real UI (popup + dashboard tabs) with a fictional shop's data.
 // Needs a Chromium/Chrome binary:  CHROME=/path/to/chrome npm run screenshots [-- popup overview …]
-// Writes docs/screenshots/*.png. See scripts/preview/preview.js for how the data is produced.
+// Writes docs/screenshots/*.png, or to OUT. SCHEME=dark renders the dark theme. See scripts/preview/preview.js for how the data is produced.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import { VULN_SOURCE } from '../lib/vulns.js';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CHROME = process.env.CHROME;
 if (!CHROME) { console.error('Set CHROME to a Chromium/Chrome binary (headless shell works).'); process.exit(1); }
-const OUT = path.join(ROOT, 'docs/screenshots');
+const OUT = process.env.OUT || path.join(ROOT, 'docs/screenshots');
 fs.mkdirSync(OUT, { recursive: true });
 
 // technology rules: downloaded once into a cache so every run is fast and identical
@@ -56,7 +56,11 @@ const SHOTS = [
   ['messages', 'view=dashboard&tab=traffic/live', 1280, 900],
   ['storage', 'view=dashboard&tab=storage', 1280, 900],
   ['changes', 'view=dashboard&tab=changes', 1280, 900],
+  ['home', 'view=dashboard&home', 1280, 900],
+  ['speed', 'view=dashboard&tab=speed', 1280, 1100],
+  ['security', 'view=dashboard&tab=security', 1280, 1100],
   ['settings', 'view=options', 1000, 1400],
+  ['welcome', 'view=welcome', 1000, 1050, true],
   // layout checks, not used in the README: written only when named
   ['narrow', 'view=dashboard&open=more:risk', 390, 1000, true],
   ['requests', 'view=dashboard&tab=traffic/requests', 390, 900, true],
@@ -84,6 +88,7 @@ async function shoot(name, query, w, h) {
     if (!target) throw new Error('Chromium did not start');
     const c = await cdp(target.webSocketDebuggerUrl);
     await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SCHEME) await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.SCHEME }] });
     await c.send('Page.navigate', { url: `${origin}/scripts/preview/preview.html?${query}` });
     let title = '';
     for (let i = 0; i < 240 && title !== 'READY'; i++) { await sleep(500); title = (await c.send('Runtime.evaluate', { expression: 'document.title' })).result.value; }
