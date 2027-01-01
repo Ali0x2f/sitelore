@@ -2,6 +2,7 @@
 import * as kb from './kb.js';
 import * as pipeline from './pipeline.js';
 import { isEnabled } from './settings.js';
+import { blocks } from './protect.js';
 import { lookup } from './vulns.js';
 import { vulnFindings } from '../lib/vulns.js';
 import { networkSignals, buildFindings, scoreFindings } from '../lib/sketchy.js';
@@ -60,6 +61,7 @@ export async function handleWatch({ events = [], dom = [], frameUrl, sender }) {
     };
   }
   for (const d of dom.slice(0, 50)) {
+    if (d.kind === 'hidden-iframe' && blocks(origin, `https://${d.key}/`)) continue; // its content never loaded
     const key = `${d.kind}|${d.key}`;
     if (!b.dom[key]) b.dom[key] = { kind: d.kind, key: truncate(String(d.key), 200), detail: truncate(String(d.detail || ''), 200), page: truncate(String(d.page || ''), 300) };
   }

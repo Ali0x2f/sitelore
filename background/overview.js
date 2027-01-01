@@ -50,7 +50,7 @@ async function getOverview() {
   const rows = await Promise.all(sites.map(async (site) => rowOf(site, {
     recording: settings.captureAll || enabled.has(site.origin), vulnerable: await vulnerable(site), bytes: await sizeOf(site),
   })));
-  return { rows, followers: followers(sites), captureAll: !!settings.captureAll };
+  return { rows, followers: followers(sites), captureAll: !!settings.captureAll, blockAll: !!settings.blockAll };
 }
 
 // ---------------------------------------------------------------- search

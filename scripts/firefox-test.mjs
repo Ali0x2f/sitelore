@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { startServer } from './firefox/server.mjs';
+import { startServer, TRACKED } from './firefox/server.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const FIREFOX = process.env.FIREFOX;
@@ -30,6 +30,8 @@ fs.writeFileSync(path.join(profile, 'user.js'), [
   ['browser.shell.checkDefaultBrowser', false], ['browser.aboutwelcome.enabled', false], ['datareporting.policy.dataSubmissionEnabled', false],
   ['toolkit.telemetry.reportingpolicy.firstRun', false], ['browser.startup.homepage_override.mstone', 'ignore'], ['browser.tabs.warnOnClose', false],
   ['app.update.enabled', false], ['browser.newtabpage.enabled', false], ['devtools.console.stdout.content', false],
+  // names that lead to the local server instead of the internet, and an entry for Firefox's own tracker list
+  ['network.dns.localDomains', Object.values(TRACKED).join(',')], ['urlclassifier.trackingAnnotationTable.testEntries', TRACKED.listed],
 ].map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
 const port = 9500 + Math.floor(Math.random() * 400);
 const ff = spawn(FIREFOX, [...(process.env.HEADED ? [] : ['--headless']), '--no-remote', '--profile', profile, '--remote-debugging-port', String(port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } }); // lets BiDi script extension pages
@@ -299,7 +301,7 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   await dash(`(window.confirm = () => true, document.querySelector('#wipeBtn').click(), true)`);
   await sleep(1500);
   const gone = await dash(`({ title: document.querySelector('#site').selectedOptions[0].text, listed: [...document.querySelectorAll('#site option')].some((o) => o.text.includes('other.example')), checkOff: document.querySelector('#checkBtn').disabled, note: document.querySelector('#progress span').innerText })`);
-  ok('deleting a site clears it from the page', gone.title === 'Pick a site' && !gone.listed && gone.checkOff, JSON.stringify(gone));
+  ok('deleting a site clears it from the page', gone.title === 'All sites' && !gone.listed && gone.checkOff, JSON.stringify(gone));
 
   await blank(); await extNav(`${EXT}/options/options.html`); await sleep(900);
   const optsPage = await dash(`(() => { const s = document.querySelector('#save'); const before = s.disabled; const c = document.querySelector('#deepWatch'); c.click(); const after = s.disabled; c.click(); return { before, after, sites: document.querySelectorAll('#sitesBox .pill').length, provider: document.querySelector('#bulkProvider').value }; })()`);
@@ -308,6 +310,77 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   ok('settings save', /Saved/.test(await dash(`document.querySelector('#saved').innerText`)));
   const uiErrs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
   ok('no errors in the new views', !uiErrs.length, uiErrs.slice(0, 3).join(' | '));
+
+  // ---------------------------------------------------------- protection: count, block, delete
+  const SHOP = `http://${TRACKED.site}:${server.address().port}`;
+  mark = logs.length;
+  await call('toggleCapture', { origin: SHOP, on: true });
+  const visitShop = async () => {
+    server.asked.length = 0;
+    await nav(site, SHOP + '/tracked');
+    await waitFor(site, `document.title === 'DONE'`);
+    await sleep(300);
+    return { page: await evaluate(site, `({ title: document.title, trackers: window.__trackers || 0, files: window.__files || 0, frames: document.querySelectorAll('iframe').length })`), asked: [...new Set(server.asked)], ...await call('getProtection', { tabId: siteTabId, origin: SHOP }) };
+  };
+  const tell = (v) => JSON.stringify({ page: v.page, asked: v.asked, companies: v.companies.map((c) => `${c.name} ${c.requests}/${c.blocked}`), trackers: v.trackers, blocked: v.blocked });
+  const free = await visitShop();
+  ok('trackers are counted without blocking', free.trackers >= 2 && free.blocked === 0 && free.page.trackers === 2 && free.companies.some((c) => c.name === 'Hotjar' && c.tracker) && free.companies.find((c) => c.name === 'lampcdn.test')?.tracker === false, tell(free));
+  ok('a tracker only Firefox knows is recognised by its lists', free.companies.find((c) => c.name === 'flagged.test')?.tracker === true, tell(free));
+  await sleep(2000);
+  const asSite = async () => { const s = await call('getSite', { origin: SHOP }); const e = await call('getEndpoints', { origin: SHOP }); return { hotjar: s?.hosts?.[TRACKED.tracker]?.count || 0, aborted: e.filter((x) => /NS_/.test(Object.keys(x.statuses || {}).join())).map((x) => x.template) }; };
+  const recorded = await asSite();
+  await call('setBlocking', { origin: SHOP, on: true, tabId: siteTabId });
+  const held = await visitShop();
+  ok('blocking cancels them before they are contacted, and the page still works', held.page.title === 'DONE' && held.page.files === 1 && held.blocked === 2 && !held.asked.some((x) => [TRACKED.tracker, TRACKED.frame].includes(x)), tell(held));
+  // a listed address without a known purpose is counted and left alone: it may be something the page needs
+  ok('what is not blocked is still counted as told', held.trackers === 1 && held.companies.find((c) => c.name === 'flagged.test')?.requests === 1, tell(held));
+  await sleep(2000);
+  const after = await asSite();
+  ok('blocked requests are not recorded as visits or failures', recorded.hotjar === 1 && after.hotjar === 1 && !after.aborted.length, JSON.stringify({ recorded, after }));
+  { const s = await bidi('browsingContext.captureScreenshot', { context: site }); fs.writeFileSync(path.join(SHOTS, 'blocked-page.png'), Buffer.from(s.data, 'base64')); }
+
+  // a private window: blocked as well, only in memory, and never mixed with the normal window's data
+  const others = (await bidi('browsingContext.getTree', {})).contexts.map((c) => c.context);
+  const pw = await evaluate(extTab, `browser.windows.create({ incognito: true, url: '${SHOP}/tracked?w=private' }).then((w) => ({ id: w.id, tab: w.tabs[0].id }))`);
+  let secret;
+  for (let i = 0; i < 40 && !secret; i++) { secret = (await bidi('browsingContext.getTree', {})).contexts.find((c) => !others.includes(c.context) && c.url.startsWith(SHOP))?.context; await sleep(150); }
+  await waitFor(secret, `document.title === 'DONE'`);
+  const inPrivate = await call('getProtection', { tabId: pw.tab, origin: SHOP });
+  const refusal = await call('setBlocking', { origin: SHOP, on: false, tabId: pw.tab });
+  const wiped = await call('clearSiteData', { origin: SHOP, tabId: pw.tab });
+  const normal = await call('siteDataCount', { origin: SHOP, tabId: siteTabId });
+  ok('private windows: blocked too, the switch is refused, deleting stays inside', inPrivate.blocked === 2 && /private window/.test(refusal?.error) && (await call('getSettings')).blockSites.includes(SHOP) && wiped.cookies === 3 && wiped.items === 3 && normal.cookies >= 4 && normal.items === 3, JSON.stringify({ blocked: inPrivate.blocked, refusal, wiped: wiped.message, normal: normal.text }));
+  await evaluate(extTab, `browser.windows.remove(${pw.id})`);
+
+  // the popup's part, drawn for the shop's tab
+  await blank(); await extNav(`${EXT}/popup/popup.html`); await sleep(600);
+  const shopTab = JSON.stringify({ origin: SHOP, tab: { id: siteTabId } });
+  await dash(`import('/popup/protect.js').then((m) => m.renderProtect(document.querySelector('#protect'), { ...${shopTab}, flash() {}, failed(e) { document.title = String(e); } })).then(() => true)`);
+  const drawn = () => dash(`document.querySelector('#protect').innerText.replace(/\\s+/g, ' ')`);
+  const shown = await drawn();
+  ok('the popup says what was blocked', /^1 company still tracks you/.test(shown) && /Blocked 2 requests on this page\./.test(shown) && /switch this off/.test(shown) && await dash(`document.querySelector('#blockTrackers').checked`), shown);
+  await shoot('protect');
+  await dash(`(document.querySelector('#blockTrackers').click(), true)`);
+  await waitFor(extTab, `!document.querySelector('#protect .state').hidden && /Reload the page to load/.test(document.querySelector('#protect .state').innerText)`);
+  const released = await visitShop();
+  ok('switched off, the page loads as before', released.page.trackers === 2 && released.blocked === 0 && !released.reload, tell(released));
+
+  // deleting what the site stored, in this container and another one
+  await evaluate(extTab, `browser.cookies.set({ url: '${SHOP}/', name: 'elsewhere', value: '1', storeId: 'firefox-container-2' })`).catch(() => {});
+  const jar = () => evaluate(extTab, `Promise.all(['firefox-default', 'firefox-container-2'].map((storeId) => Promise.all([browser.cookies.getAll({ domain: 'lamps.test', storeId }), browser.cookies.getAll({ partitionKey: { topLevelSite: 'http://lamps.test' }, storeId })]))).then((r) => [...new Set(r.flat(2).map((c) => c.name))].sort().join())`);
+  const kept0 = await jar();
+  await dash(`(document.querySelector('#clearData').click(), true)`);
+  await waitFor(extTab, `!!document.querySelector('#clearYes')`);
+  const asks = await dash(`document.querySelector('#protect .data').innerText.replace(/\\s+/g, ' ')`);
+  await shoot('protect-confirm');
+  await dash(`(document.querySelector('#clearYes').click(), true)`);
+  await waitFor(extTab, `/Deleted|nothing/.test(document.querySelector('#protect .data').innerText)`);
+  const told = await dash(`document.querySelector('#protect .data').innerText.replace(/\\s+/g, ' ')`);
+  const stays = { jar: await jar(), page: await evaluate(site, `({ local: localStorage.length, session: sessionStorage.length, cookie: document.cookie })`) };
+  ok('deleting the site\'s data removes cookies, containers and partitions included, and saved items', kept0 === 'ad,elsewhere,session_id,theme,visitor' && stays.jar === '' && !stays.page.local && !stays.page.session && !stays.page.cookie, JSON.stringify({ kept0, ...stays }));
+  ok('and says so', /Delete 5 cookies and 3 saved items\? If you are signed in/.test(asks) && /Deleted 5 cookies and 3 saved items\. If you were signed in here, you are signed out now\./.test(told), `${asks} / ${told}`);
+  const protErrs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
+  ok('no errors from protection', !protErrs.length, protErrs.slice(0, 3).join(' | '));
 
   // ---------------------------------------------------------- public sites: capture off vs on
   for (const url of PUBLIC) {

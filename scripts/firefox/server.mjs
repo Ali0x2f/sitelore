@@ -31,9 +31,24 @@ window.addEventListener('error', (e) => t.errors.push(String(e.message)));
 })().catch((e) => { t.errors.push(String(e)); document.title = 'FAILED'; });
 </script></body></html>`;
 
+// For the protection check: a shop with trackers, a tracking frame, an advertiser only Firefox's lists know, and a
+// harmless file host. All names lead to this server (see network.dns.localDomains in firefox-test.mjs), which notes who was asked.
+export const TRACKED = { site: 'www.lamps.test', tracker: 'static.hotjar.com', frame: 'tpc.googlesyndication.com', listed: 'ads.flagged.test', files: 'files.lampcdn.test' };
+const tracked = (port) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>loading</title></head><body><h1>Tracked lamps</h1>
+<script>localStorage.setItem('cart', '3 lamps'); localStorage.setItem('seen', '1'); sessionStorage.setItem('step', '2');</script>
+<script src="http://${TRACKED.tracker}:${port}/t.js"></script><script src="http://${TRACKED.listed}:${port}/t.js"></script><script src="http://${TRACKED.files}:${port}/ok.js"></script>
+<iframe src="http://${TRACKED.frame}:${port}/frame" width="300" height="80"></iframe>
+<script>fetch('/api/items/1').then((r) => r.json()).then((j) => { document.title = j.id === 1 ? 'DONE' : 'FAILED'; });</script></body></html>`;
+
 export function startServer(port = 0) {
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
+    const host = (req.headers.host || '').split(':')[0];
+    server.asked.push(host);
+    if (u.pathname === '/tracked') { res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['session_id=8f2c1d; HttpOnly; Path=/', 'theme=dark; Path=/tracked', 'visitor=1; Domain=lamps.test; Path=/'] }); res.end(tracked(server.address().port)); return; }
+    if (u.pathname === '/t.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__trackers = (window.__trackers || 0) + 1;'); return; }
+    if (u.pathname === '/ok.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__files = 1;'); return; }
+    if (u.pathname === '/frame') { res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'ad=7; Path=/' }); res.end('<p>ad</p>'); return; }
     if (u.pathname === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-powered-by': 'Express' }); res.end(PAGE); return; }
     // a page with an outdated library, plus small stand-ins for the downloaded lists
     if (u.pathname === '/old-jquery' || u.pathname === '/new-jquery') { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!DOCTYPE html><title>jq</title><script>window.jQuery = { fn: { jquery: '${u.pathname === '/old-jquery' ? '3.4.1' : '3.7.1'}' } };</script>`); return; }
@@ -54,6 +69,7 @@ export function startServer(port = 0) {
     }
     res.writeHead(404); res.end();
   });
+  server.asked = [];
   server.on('upgrade', (req, sock) => {
     const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);

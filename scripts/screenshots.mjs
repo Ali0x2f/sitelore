@@ -49,7 +49,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 const SHOTS = [
-  ['popup', 'view=popup', 360, 560],
+  ['popup', 'view=popup', 360, 610],
   ['summary', 'view=dashboard&open=find:sketchy:vulnerable-library', 1280, 1100],
   ['traffic', 'view=dashboard&tab=traffic', 1280, 900],
   ['graphql', 'view=dashboard&tab=traffic/graphql', 1280, 900],
@@ -63,6 +63,10 @@ const SHOTS = [
   ['welcome', 'view=welcome', 1000, 1050, true],
   // layout checks, not used in the README: written only when named
   ['narrow', 'view=dashboard&open=more:risk', 390, 1000, true],
+  ['popup-blocking', 'view=popup&protect=on&click=%23protect summary,%23clearData', 360, 760, true],
+  ['popup-new', 'view=popup&new', 360, 480, true],
+  ['home-narrow', 'view=dashboard&home', 390, 1000, true],
+  ['speed-narrow', 'view=dashboard&tab=speed', 390, 1000, true],
   ['requests', 'view=dashboard&tab=traffic/requests', 390, 900, true],
   ['security-narrow', 'view=dashboard&tab=security', 390, 1000, true],
   ['drawer', 'view=dashboard&tab=traffic&click=.traffic .link:not([aria-expanded])', 1280, 900, true],

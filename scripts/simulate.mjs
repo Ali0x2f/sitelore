@@ -254,6 +254,40 @@ ok('wipe clears the site', (await call('getEndpoints', { origin: ORIGIN })).leng
 await call('importSite', { data: exp });
 ok('import restores endpoints and history', (await call('getEndpoints', { origin: ORIGIN })).length === exp.endpoints.length && (await call('getHistory', { origin: ORIGIN })).length === 2);
 
+// ---- protection: trackers counted, then blocked; what SiteLore stops is not the site's failure
+const GA = 'https://www.google-analytics.com/g/collect?v=2&tid=G-1';
+async function visitTracked() {
+  request({ url: TAB.url, type: 'main_frame', ct: 'text/html', body: '<html></html>' });
+  const cancelled = [];
+  for (const [url, type] of [[GA, 'ping'], ['https://static.hotjar.com/c/hotjar-1.js', 'script'], ['https://js.stripe.com/v3/', 'script'], [ORIGIN + '/api/v2/products/123', 'xmlhttprequest']]) {
+    const d = { requestId: String(++rid), tabId: TAB.id, frameId: 0, url, type, method: 'GET', timeStamp: performance.timeOrigin + performance.now(), documentUrl: TAB.url, originUrl: TAB.url };
+    if ((await Promise.all(browser.webRequest.onBeforeRequest.fire(d))).some((r) => r?.cancel)) { cancelled.push(new URL(url).hostname); browser.webRequest.onErrorOccurred.fire({ ...d, error: 'NS_ERROR_ABORT' }); }
+    else { browser.webRequest.onHeadersReceived.fire({ ...d, statusCode: 200, responseHeaders: [] }); browser.webRequest.onCompleted.fire({ ...d, statusCode: 200 }); }
+  }
+  return cancelled;
+}
+await call('toggleCapture', { origin: ORIGIN, on: true }); // deleting the site switched it off
+const blockers = () => browser.webRequest.onBeforeRequest.fns.length;
+const idle = blockers();
+const tracked = await visitTracked();
+const prot0 = await call('getProtection', { tabId: TAB.id, origin: ORIGIN });
+ok('trackers on a page are counted without blocking', !tracked.length && prot0.trackers === 2 && prot0.blocked === 0 && !prot0.on && prot0.companies.find((c) => c.name === 'Stripe')?.tracker === false, JSON.stringify(prot0.companies.map((c) => c.name)));
+await call('setBlocking', { origin: ORIGIN, on: true, tabId: TAB.id });
+ok('the blocking listener exists only while blocking applies somewhere', blockers() === idle + 1);
+await call('detectSketchy', { origin: ORIGIN });
+await sleep(1700);
+const state = async () => { const [s, e, f] = await Promise.all([call('getSite', { origin: ORIGIN }), call('getEndpoints', { origin: ORIGIN }), call('getFindings', { origin: ORIGIN })]); return { hosts: Object.fromEntries(Object.entries(s.hosts).filter(([h]) => /hotjar|google-an/.test(h)).map(([h, v]) => [h, v.count])), failed: e.filter((x) => x.statuses?.NS_ERROR_ABORT).length, findings: f.map((x) => x.id).sort(), score: s.sketchyScore?.score }; };
+const beforeBlock = await state();
+const stopped = await visitTracked();
+const prot1 = await call('getProtection', { tabId: TAB.id, origin: ORIGIN });
+ok('blocking stops the trackers and nothing else', stopped.join() === 'www.google-analytics.com,static.hotjar.com' && prot1.blocked === 2 && prot1.trackers === 0 && prot1.scope === 'site', stopped.join(', '));
+await call('detectSketchy', { origin: ORIGIN });
+await sleep(1700);
+const afterBlock = await state();
+ok('blocked requests are not failures, findings, risk points or "told" companies', beforeBlock.hosts['static.hotjar.com'] === 1 && afterBlock.failed === 0 && JSON.stringify(afterBlock) === JSON.stringify(beforeBlock), JSON.stringify({ hosts: afterBlock.hosts, score: afterBlock.score, findings: afterBlock.findings.length }));
+await call('setBlocking', { origin: ORIGIN, on: false, tabId: TAB.id });
+ok('switched off again: nothing is stopped, no listener is left', !(await visitTracked()).length && blockers() === idle);
+
 // ---- capture off: traffic ignored
 await call('toggleCapture', { origin: ORIGIN, on: false });
 await sleep(150);

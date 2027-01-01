@@ -33,18 +33,18 @@ function getOverview() {
 export async function homeView(u) {
   ui = u;
   if (!atHome()) overview = null; // coming back from a site: it may have changed
-  const { rows, followers, captureAll } = await getOverview();
+  const { rows, followers, captureAll, blockAll } = await getOverview();
   const compared = await comparison(rows);
   return h('div', { class: 'home' },
     h('h1', {}, headline(followers, rows.length)),
-    ...follow(followers, rows.length),
+    ...follow(followers, rows.length, blockAll),
     h('h2', {}, rows.length === 1 ? 'Your site' : `Your ${rows.length.toLocaleString()} sites`), ...table(rows, captureAll),
     h('h2', {}, rows.length === 1 ? 'Search inside this site' : 'Search inside every site'), ...searchEverywhere(rows.length),
     ...compared);
 }
 
 // ---------------------------------------------------------------- who follows you
-function follow({ total, trackers, others }, recorded) {
+function follow({ total, trackers, others }, recorded, blockAll) {
   if (recorded === 1) return [h('p', {}, 'Record another site to see which companies meet you on both.')];
   const row = (c, noun) => h('details', { 'data-k': `co:${c.name}` },
     h('summary', {}, h('span', { class: 'line' }, h('span', {}, c.name, ' ', muted(c.purpose)), h('span', {}, `${c.count} of ${n(total, 'site')}`))),
@@ -53,7 +53,8 @@ function follow({ total, trackers, others }, recorded) {
   const open = ui.state.open.has('followers');
   const out = [];
   if (trackers.length) {
-    out.push(h('p', {}, 'A company that is present on several sites can recognise your browser on each of them. Firefox’s strict tracking protection or a content blocker stops most of it.'),
+    out.push(h('p', {}, 'A company that is present on several sites can recognise your browser on each of them. ',
+      ...(blockAll ? ['SiteLore now blocks known trackers on every site, so new visits tell them less.'] : ['SiteLore can stop known trackers: for one site in the toolbar popup, or for ', link('every site in Settings', () => browser.runtime.openOptionsPage()), '.'])),
       h('h2', {}, 'Who follows you'),
       h('div', { class: 'rows' }, ...(open ? trackers : trackers.slice(0, COMPANIES)).map((c) => row(c, 'tracking'))),
       trackers.length > COMPANIES ? h('p', {}, link(open ? 'Show fewer' : `Show ${n(trackers.length - COMPANIES, 'more company', 'more companies')}`, () => toggle('followers'), { 'data-k': 'followers' })) : null);
@@ -132,10 +133,11 @@ async function remove(sites, button) {
   let done = 0;
   try {
     let last;
-    for (const s of sites) { last = await ui.send('wipeSite', { origin: s.origin }); done++; }
+    let kept = false;
+    for (const s of sites) { last = await ui.send('wipeSite', { origin: s.origin }); kept ||= last.message.includes('Settings'); done++; }
     for (const key of ['a', 'b']) if (sites.some((s) => s.origin === view[key])) view[key] = '';
     deep.asked = ''; // its matches are gone too
-    await changed(one ? last.message : `Deleted everything stored for ${sites.length} sites.`);
+    await changed(one ? last.message : `Deleted everything recorded for ${sites.length} sites.${kept ? ' Muted alerts and choices about trackers are kept, see Settings.' : ''}`);
   } catch (e) {
     button.disabled = false;
     if (done) await changed(''); // some are gone already
