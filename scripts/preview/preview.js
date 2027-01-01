@@ -72,18 +72,21 @@ await call('techLogos', {}); // in place before the pictures are taken
 // ------------------------------------------------------------------ traffic
 let rid = 0;
 const enc = new TextEncoder();
-function request({ url, type = 'xmlhttprequest', method = 'GET', status = 200, ct = 'application/json', body, reqBody, headers = [], auth = true, error, page = TAB.url }) {
-  const id = String(++rid);
-  const now = performance.timeOrigin + performance.now();
+// `at` is the start on the clock of the page load, `wait` the time until the answer began, `took` until it was complete
+let clock = performance.timeOrigin + performance.now();
+function request({ url, type = 'xmlhttprequest', method = 'GET', status = 200, ct = 'application/json', body, reqBody, headers = [], auth = true, error, page = TAB.url, at = 1380 + (rid * 37) % 260, took = 40 + (rid * 13) % 260, wait = Math.round(took * 0.7), size, cached = false, redirect }) {
+  const id = String(redirect === 'to' ? rid : ++rid);
+  const now = clock + at;
   const wr = browser.webRequest;
-  wr.onBeforeRequest.fire({ requestId: id, tabId: TAB.id, url, method, type, timeStamp: now, documentUrl: type === 'main_frame' ? undefined : page, originUrl: page,
+  wr.onBeforeRequest.fire({ requestId: id, tabId: TAB.id, url, method, type, timeStamp: now, frameId: 0, documentUrl: type === 'main_frame' ? undefined : page, originUrl: page,
     requestBody: reqBody ? { raw: [{ bytes: enc.encode(reqBody).buffer }] } : undefined });
   wr.onSendHeaders.fire({ requestId: id, requestHeaders: [...(auth ? [{ name: 'Cookie', value: '_shop_session=…' }] : []), ...(url.includes('/graphql') ? [{ name: 'Authorization', value: 'Bearer eyJ…' }, { name: 'X-Shop-Client', value: 'web/4.12' }] : [])] });
-  if (error) { wr.onErrorOccurred.fire({ requestId: id, error, timeStamp: now + 5 }); return; }
-  wr.onHeadersReceived.fire({ requestId: id, statusCode: status, responseHeaders: [{ name: 'Content-Type', value: ct }, ...headers] });
+  if (error) { wr.onErrorOccurred.fire({ requestId: id, error, timeStamp: now + took }); return; }
+  wr.onHeadersReceived.fire({ requestId: id, statusCode: status, timeStamp: now + wait, responseHeaders: [{ name: 'Content-Type', value: ct }, ...headers] });
+  if (redirect && redirect !== 'to') { wr.onBeforeRedirect.fire({ requestId: id, url, redirectUrl: redirect, statusCode: status, timeStamp: now + took }); return; }
   const f = filters.get(id);
   if (f) { filters.delete(id); if (body != null) f.ondata({ data: enc.encode(body).buffer }); f.onstop(); }
-  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: false, responseSize: body?.length || 2000 + (rid * 37) % 9000, timeStamp: now + 20 + (rid * 13) % 300, url });
+  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: cached, responseSize: size ?? (body?.length || 2000 + (rid * 37) % 9000), timeStamp: now + took, url });
 }
 const J = JSON.stringify;
 const product = (id, name, price, extra = {}) => ({ id, handle: name.toLowerCase().replace(/\s+/g, '-'), title: name, price, currency: 'EUR', available: id % 3 !== 0, images: [{ src: `https://cdn.shop.example/p/${id}.webp`, alt: name }], vendor: 'Lumen Supply', tags: ['lighting'], ...extra });
@@ -91,18 +94,28 @@ const gql = (op, query, data, variables = {}) => request({ url: ORIGIN + '/graph
 
 function visit(round) {
   const docHeaders = [{ name: 'Server', value: 'nginx/1.25.3' }, { name: 'X-Powered-By', value: 'Next.js' }, { name: 'Strict-Transport-Security', value: 'max-age=31536000' }, { name: 'Content-Security-Policy', value: "default-src 'self'; img-src * data:" }, { name: 'Set-Cookie', value: '_shop_session=9f2c; Path=/; HttpOnly; Secure' }];
-  for (const path of ['/collections/lamps', '/products/arc-floor-lamp', '/cart', '/account']) {
+  const gzip = { name: 'Content-Encoding', value: 'br' };
+  const year = { name: 'Cache-Control', value: 'public, max-age=31536000, immutable' };
+  const KB = 1024;
+  // the page in the open tab comes last: the data calls below belong to it
+  for (const [n, path] of ['/products/arc-floor-lamp', '/cart', '/account', '/collections/lamps'].entries()) {
     const page = ORIGIN + path;
-    request({ url: page, type: 'main_frame', ct: 'text/html; charset=utf-8', body: '<html></html>', headers: docHeaders, page });
-    request({ url: `${ORIGIN}/_next/static/chunks/main-${round === 1 ? '3f9a1c2b' : '8d21e07a'}.js`, type: 'script', ct: 'application/javascript', body: 'fetch("/api/v2/admin/orders/export");fetch("/api/internal/feature-flags")', page });
-    request({ url: `${ORIGIN}/_next/static/chunks/pages/app-91ac22fe.js`, type: 'script', ct: 'application/javascript', body: '//', page });
-    request({ url: `${ORIGIN}/_next/static/css/4c1f.css`, type: 'stylesheet', ct: 'text/css', page });
-    request({ url: 'https://fonts.gstatic.com/s/inter/v13/inter.woff2', type: 'font', ct: 'font/woff2', page, auth: false });
-    for (let i = 1; i <= 6; i++) request({ url: `https://cdn.shop.example/p/${100 + i}.webp`, type: 'image', ct: 'image/webp', page, auth: false });
-    request({ url: 'https://www.google-analytics.com/g/collect?v=2&tid=G-LUMEN1&en=page_view', type: 'ping', ct: 'text/plain', status: 204, page, auth: false });
-    request({ url: 'https://www.googletagmanager.com/gtag/js?id=G-LUMEN1', type: 'script', ct: 'application/javascript', page, auth: false });
-    request({ url: 'https://static.hotjar.com/c/hotjar-3141592.js?sv=6', type: 'script', ct: 'application/javascript', page, auth: false });
-    request({ url: 'https://api.segment.io/v1/t', method: 'POST', reqBody: J({ event: 'Page Viewed' }), ct: 'application/json', body: '{"success":true}', page, auth: false });
+    const seen = n > 0; // files the browser kept from the page before
+    clock = performance.timeOrigin + performance.now() - (4 - n) * 30000;
+    if (path === '/collections/lamps') request({ url: ORIGIN + '/lamps', type: 'main_frame', status: 301, redirect: page, page: ORIGIN + '/lamps', at: 0, took: 160 });
+    request({ url: page, type: 'main_frame', ct: 'text/html; charset=utf-8', body: '<html></html>', headers: [...docHeaders, gzip], page, redirect: path === '/collections/lamps' ? 'to' : undefined, at: path === '/collections/lamps' ? 160 : 0, wait: 420 + n * 210, took: 520 + n * 215, size: 38 * KB });
+    const start = 480 + n * 280;
+    request({ url: `${ORIGIN}/_next/static/chunks/main-${round === 1 ? '3f9a1c2b' : '8d21e07a'}.js`, type: 'script', ct: 'application/javascript', body: 'fetch("/api/v2/admin/orders/export");fetch("/api/internal/feature-flags")', page, headers: [year], at: start, wait: 60, took: 540, size: 412 * KB });
+    request({ url: `${ORIGIN}/_next/static/chunks/pages/app-91ac22fe.js`, type: 'script', ct: 'application/javascript', body: '//', page, headers: [gzip, year], at: start + 5, wait: seen ? 2 : 70, took: seen ? 6 : 210, size: 96 * KB, cached: seen });
+    request({ url: `${ORIGIN}/_next/static/css/4c1f.css`, type: 'stylesheet', ct: 'text/css', page, headers: [gzip, year], at: start + 2, wait: seen ? 2 : 50, took: seen ? 4 : 90, size: 24 * KB, cached: seen });
+    request({ url: 'https://fonts.gstatic.com/s/inter/v13/inter.woff2', type: 'font', ct: 'font/woff2', page, auth: false, headers: [year], at: start + 140, wait: seen ? 1 : 40, took: seen ? 3 : 85, size: 47 * KB, cached: seen });
+    for (let i = 1; i <= 6; i++) request({ url: `https://cdn.shop.example/p/${100 + i}.webp`, type: 'image', ct: 'image/webp', page, auth: false, headers: [{ name: 'Cache-Control', value: 'no-store' }], at: start + 180 + i * 12, wait: 50 + i * 9, took: 160 + i * 95, size: [64, 540, 88, 71, 890, 102][i - 1] * KB });
+    request({ url: 'https://www.googletagmanager.com/gtag/js?id=G-LUMEN1', type: 'script', ct: 'application/javascript', page, auth: false, headers: [gzip, { name: 'Cache-Control', value: 'private, max-age=900' }], at: start + 230, wait: 45, took: 190, size: 104 * KB });
+    request({ url: 'https://static.hotjar.com/c/hotjar-3141592.js?sv=6', type: 'script', ct: 'application/javascript', page, auth: false, headers: [gzip], at: start + 440, wait: 60, took: 150, size: 61 * KB });
+    request({ url: 'https://www.google-analytics.com/g/collect?v=2&tid=G-LUMEN1&en=page_view', type: 'ping', ct: 'text/plain', status: 204, page, auth: false, at: start + 450, took: 60, size: 300 });
+    request({ url: 'https://api.segment.io/v1/t', method: 'POST', reqBody: J({ event: 'Page Viewed' }), ct: 'application/json', body: '{"success":true}', page, auth: false, at: start + 460, took: 120 });
+    // a heavy page, for checking long lists: preview.html?…&big
+    if (params.has('big')) for (let i = 0; i < 140; i++) request({ url: `https://cdn.shop.example/gallery/${i}.webp`, type: 'image', ct: 'image/webp', page, auth: false, headers: [year], at: start + 200 + i * 40, wait: 60, took: 120 + (i * 37) % 400, size: (20 + (i * 53) % 130) * KB });
   }
   request({ url: ORIGIN + '/api/v2/session', body: J({ user: { id: 48213, email: 'reader@shop.example', first_name: 'Ada', role: 'customer', loyalty_tier: 'gold' }, csrf: 'Zk2p9Qe1', expires_at: '2026-12-22T10:00:00Z' }) });
   request({ url: ORIGIN + '/api/v2/products?collection=lamps&page=1&sort=popular', body: J({ items: [product(101, 'Arc Floor Lamp', 189), product(102, 'Brass Desk Lamp', 79), product(103, 'Paper Pendant', 49)], page: 1, total: 42, next: '/api/v2/products?collection=lamps&page=2' }) });
@@ -113,7 +126,7 @@ function visit(round) {
   }
   request({ url: ORIGIN + '/api/v2/cart', body: J({ id: 'c_7Hq2Lm', items: [{ product_id: 101, quantity: 1, unit_price: 189 }], subtotal: 189, discount_code: null }) });
   request({ url: ORIGIN + '/api/v2/cart/items', method: 'POST', reqBody: J({ product_id: 102, quantity: 1 }), status: 201, body: J({ ok: true, items: 2 }) });
-  request({ url: ORIGIN + '/api/v2/recommendations?for=101', body: J({ items: [product(105, 'Linen Shade', 35)], model: 'co-view-v3' }) });
+  request({ url: ORIGIN + '/api/v2/recommendations?for=101', body: J({ items: [product(105, 'Linen Shade', 35)], model: 'co-view-v3' }), at: 1450, took: 1240, wait: 1190 });
   request({ url: ORIGIN + '/api/v2/search/suggest?q=lam', body: J({ suggestions: ['lamp', 'lampshade'], products: [product(101, 'Arc Floor Lamp', 189)] }) });
   request({ url: ORIGIN + '/api/internal/feature-flags', body: J({ new_checkout: true, admin_preview: false, show_cost_price: false }) });
   request({ url: ORIGIN + '/api/v2/orders?status=open', status: round === 1 ? 200 : 401, body: round === 1 ? J({ orders: [{ id: 'SO-1042', total: 268, status: 'shipped' }] }) : J({ error: 'auth_required' }) });

@@ -6,6 +6,8 @@ import { getSettings } from './settings.js';
 const pending = new Map();   // requestId -> record
 const chains = new Map();    // requestId -> redirects so far (every hop reuses the request id)
 const tabTop = new Map();    // tabId -> top-level document URL (fallback only)
+const loads = new Map();     // tabId -> { next, now, before }: page loads, each { requestId, id, url }
+let lastLoad = 0;
 const REQ_BODY_CAP = 64 * 1024;
 const NOTABLE_RES_HEADERS = new Set([
   'server', 'x-powered-by', 'x-generator', 'x-aspnet-version', 'x-runtime', 'via',
@@ -27,6 +29,38 @@ function topUrlOf(d) {
   const frames = d.frameAncestors || [];
   const own = d.frameId === 0 ? d.documentUrl : frames[frames.length - 1]?.url;
   return [own, tabTop.get(d.tabId), d.documentUrl, d.originUrl].find((u) => originOf(u));
+}
+
+const bare = (u) => (u || '').split('#')[0];
+
+/** Name of the page load a request belongs to: the time (ms) its first request to this site started. */
+function loadOf(d) {
+  const tab = loads.get(d.tabId) || {};
+  if (d.type === 'main_frame') {
+    // the hops of a redirect reuse the request id and stay one load, unless another site sent the browser here
+    const hop = tab.next?.requestId === d.requestId && !isThirdParty(safeUrl(tab.next.url)?.hostname, safeUrl(d.url)?.hostname);
+    tab.next = { requestId: d.requestId, id: hop ? tab.next.id : (lastLoad = Math.max(lastLoad + 1, Math.round(d.timeStamp) || 0)), url: bare(d.url) };
+    loads.set(d.tabId, tab);
+    return tab.next.id;
+  }
+  // until the new page has answered, the old one is still open; it may also send a last signal after that
+  const doc = d.frameId === 0 ? bare(d.documentUrl) : '';
+  if (doc && doc === tab.next?.url && doc !== tab.now?.url) openLoad(tab);
+  return (doc && doc === tab.before?.url && doc !== tab.now?.url ? tab.before : tab.now)?.id;
+}
+function openLoad(tab) { tab.before = tab.now; tab.now = tab.next; tab.next = null; }
+
+/** What the answer says about compression and about keeping a copy, for lib/speed.js. */
+function transferFacts(headers) {
+  const get = (name) => (headers || []).find((h) => h.name.toLowerCase() === name)?.value;
+  const cacheControl = (get('cache-control') || '').slice(0, 200);
+  const expires = get('expires');
+  const out = { encoding: (get('content-encoding') || 'none').slice(0, 20), cacheControl, validator: get('last-modified') ? 'date' : get('etag') ? 'etag' : undefined };
+  if (expires != null && !/max-age/i.test(cacheControl)) {
+    // a date that cannot be read ("0", "-1") means already expired
+    out.expiresIn = Math.max(0, Math.round((Date.parse(expires) - (Date.parse(get('date')) || Date.now())) / 1000)) || 0;
+  }
+  return out;
 }
 
 function decodeRequestBody(rb) {
@@ -108,6 +142,7 @@ const LISTENERS = {
     if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
     if (d.incognito) return; // private windows are never recorded
     if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
+    const load = loadOf(d);
     const topUrl = topUrlOf(d);
     const origin = originOf(topUrl);
     const chain = chains.get(d.requestId) || [];
@@ -117,7 +152,7 @@ const LISTENERS = {
     const rec = {
       requestId: d.requestId, tabId: d.tabId, origin, topHost: safeUrl(topUrl)?.hostname,
       pageUrl: d.type === 'main_frame' ? d.url : (d.documentUrl || topUrl),
-      url: d.url, method: d.method, type: d.type, ts: d.timeStamp,
+      url: d.url, method: d.method, type: d.type, ts: d.timeStamp, load,
       initiator: d.originUrl, requestBody: decodeRequestBody(d.requestBody),
       urlClassification: d.urlClassification, redirects: [...chain], completed: false, bodyDone: true,
     };
@@ -145,6 +180,8 @@ const LISTENERS = {
     const rec = pending.get(d.requestId);
     if (!rec) return {};
     rec.status = d.statusCode;
+    rec.wait ??= Math.round(d.timeStamp - rec.ts); // a copy that is checked with the server reports its headers twice
+    rec.transfer = transferFacts(d.responseHeaders);
     rec.resHeaders = headerMap(d.responseHeaders, NOTABLE_RES_HEADERS);
     if (rec.type === 'main_frame') {
       // full document headers (minus Set-Cookie values) for technology fingerprinting
@@ -160,6 +197,12 @@ const LISTENERS = {
     if (cl) rec.contentLength = Number(cl.value);
     rec.setCookies = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'set-cookie')
       .map((h) => (h.value || '').split('=')[0].trim()).filter(Boolean); // cookie NAMES only
+    if (rec.type === 'main_frame') {
+      const tab = loads.get(rec.tabId);
+      const stays = (d.statusCode >= 300 && d.statusCode < 400 && d.statusCode !== 304) || d.statusCode === 204 || d.statusCode === 205
+        || /^\s*attachment/i.test((d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-disposition')?.value || '');
+      if (!stays && tab?.next?.requestId === rec.requestId) openLoad(tab);
+    }
     if (rec.type === 'websocket') { rec.completed = true; finish(rec); return {}; }
     const okStatus = d.statusCode >= 200 && d.statusCode < 300 && d.statusCode !== 204;
     const huge = rec.contentLength > 20 * 1024 * 1024;
@@ -222,7 +265,7 @@ function listen(on) {
     if (on) event.addListener(fn, { urls: ['<all_urls>'] }, ...(extra ? [extra] : []));
     else event.removeListener(fn);
   }
-  if (!on) { pending.clear(); chains.clear(); } // their remaining events will not arrive
+  if (!on) { pending.clear(); chains.clear(); loads.clear(); } // their remaining events will not arrive
 }
 
 /** Apply the current settings now. Callers that reload a page next must not depend on the storage event. */
@@ -240,7 +283,7 @@ export function startCapture({ onRecord }) {
   listen(true);
   syncCapture().catch((e) => console.error('[sitelore] capture', e));
 
-  browser.tabs.onRemoved.addListener((tabId) => tabTop.delete(tabId));
+  browser.tabs.onRemoved.addListener((tabId) => { tabTop.delete(tabId); loads.delete(tabId); });
 
   setInterval(sweepPending, 30000);
 }
