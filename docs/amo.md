@@ -4,7 +4,7 @@ Everything to paste into the AMO submission form, plus notes for the reviewer.
 
 ## Steps
 
-1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.6.0.zip`.
+1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.6.1.zip`.
 2. Go to https://addons.mozilla.org/developers/addon/submit/distribution and sign in.
 3. Choose **On this site** (listed) and upload the zip.
 4. Source code: SiteLore has **no build step, no bundler, no minification**. Answer **No** to "Do you need to submit source code?" (the package *is* the source). If a reviewer asks, point them to this repository and tag.
@@ -68,7 +68,7 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 
 ## Notes to reviewer
 
-> **No build step.** The package is the source: plain ES modules, no bundler, no minified or obfuscated code. Repository: https://github.com/Ali0x2f/sitelore (tag v0.6.0). Run `npm ci && npm test && npm run e2e` to execute the unit tests and an end-to-end simulation of the background code.
+> **No build step.** The package is the source: plain ES modules, no bundler, no minified or obfuscated code. Repository: https://github.com/Ali0x2f/sitelore (tag v0.6.1). Run `npm ci && npm test && npm run e2e` to execute the unit tests and an end-to-end simulation of the background code.
 >
 > **Permissions**
 > • `webRequest` + `webRequestBlocking`: to observe requests on sites the user switched capture on for, and to keep the last page's response headers per tab in memory (never stored) for the popup's technology glance. `webRequestBlocking` has two uses. `filterResponseData` copies response bodies of API-like requests on recorded sites; the data is passed through unchanged. And **tracker blocking, off by default**: when the user switches it on for a site (popup) or for every site (Settings), requests to known trackers are cancelled in `background/protect.js`. The rules are in the package (`lib/protect.js`, `lib/classify.js`, `lib/companies.js`) and use Firefox's own `urlClassification`; no filter list is downloaded. The blocking listener is only registered while blocking is on somewhere, apart from the moment at startup until the settings are read. Requests are never redirected or modified. The one header change is on SiteLore's own calls to a local Ollama server (the `Origin` header is removed, because Ollama rejects extension origins).

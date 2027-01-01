@@ -1,6 +1,6 @@
 {
   "name": "sitelore",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "See who tracks you, block them and understand any website. Requests, APIs, speed and security for developers. All on your device.",
   "type": "module",

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "SiteLore",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "See who tracks you, block them and understand any website. Requests, APIs, speed and security for developers. All on your device.",
   "homepage_url": "https://github.com/Ali0x2f/sitelore",
   "browser_specific_settings": {
