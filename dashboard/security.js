@@ -88,6 +88,7 @@ function policyPart(ui, { policy, withTrackers, pages, requests, site }) {
         requests.length < (site?.requestCount || 0) ? h('li', {}, `It is based on the latest ${n(requests.length, 'request')} of ${site.requestCount.toLocaleString()}.`) : null,
         h('li', {}, inline ? `Scripts written into the page were seen on ${n(inline, 'page')}. ` : 'Scripts written into the page do not show in the traffic. ', 'The policy blocks them. Give each one a nonce: a random value that is new for every response, both in the header (\'nonce-…\') and in the script tag (nonce="…"). The same goes for styles written into the page.'),
         h('li', {}, 'Images and fonts written into the page as data: or blob: addresses cannot be seen either. If they are reported, add data: or blob: to img-src or font-src, never to script-src.'),
+        h('li', {}, 'Some code cannot run under this policy, and a nonce does not help: attributes such as onclick="…" and style="…", eval and new Function, and WebAssembly. Workers started from blob: addresses need blob: in worker-src. Move such code to files where you can. The trial version reports every case first.'),
         h('li', {}, 'frame-ancestors \'self\' stops other sites from showing your pages. If a partner does that, add their address.'),
         policy.skipped.length ? h('li', {}, 'These hosts cannot be written in a policy and were left out: ', h('span', { class: 'url' }, policy.skipped.slice(0, 10).join(', ')), '.') : null))];
 }

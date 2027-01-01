@@ -7,7 +7,8 @@ test('the size of an answer comes from what Firefox really tells', () => {
   const ok = { method: 'GET', status: 200, responseSize: 0 };
   assert.equal(transferSize({ ...ok, contentLength: 1200, bodySize: 9000 }), 1200);
   assert.equal(transferSize({ ...ok, contentLength: 0 }), 0);
-  assert.equal(transferSize({ ...ok, responseSize: 1500, contentLength: 1200 }), 1500);
+  assert.equal(transferSize({ ...ok, responseSize: 1500, contentLength: 1200 }), 1200, 'older versions of Firefox count the headers, too');
+  assert.equal(transferSize({ ...ok, responseSize: 1500, bodySize: 9000, transfer: { encoding: 'gzip' } }), 1500);
   assert.equal(transferSize({ ...ok, bodySize: 900, transfer: { encoding: 'none' } }), 900);
   assert.equal(transferSize({ ...ok, bodySize: 900, transfer: { encoding: 'br' } }), undefined, 'the unpacked size is another number');
   assert.equal(transferSize({ ...ok, bodySize: 900, truncated: true, transfer: { encoding: 'none' } }), undefined);

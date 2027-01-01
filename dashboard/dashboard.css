@@ -109,7 +109,7 @@ td.url, td .url { overflow-wrap: anywhere; font-family: var(--mono); font-size: 
 .gql-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--control); flex: none; display: inline-block; }
 .gql-dot.used { background: var(--ink); border-color: var(--ink); }
 .gql-flag { color: var(--warn); font-family: var(--sans); font-size: 12px; }
-.gql-kind { color: var(--muted); width: 42px; flex: none; }
+.gql-kind { color: var(--muted); min-width: 42px; flex: none; }
 .gql-headers { margin-bottom: 12px; } .gql-headers summary { cursor: pointer; }
 .gql-headers textarea, .gql-cols textarea { width: 100%; font-family: var(--mono); font-size: 12.5px; }
 .gql-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
