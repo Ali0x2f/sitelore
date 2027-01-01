@@ -1,6 +1,6 @@
 # SiteLore privacy policy
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-31_
 
 SiteLore is a browser extension that records how websites you choose work (their requests, endpoints, JSON, cookies and storage) and keeps that information **on your device**. It has no server, no account and no telemetry. The developer receives nothing.
 
@@ -9,12 +9,20 @@ SiteLore is a browser extension that records how websites you choose work (their
 Everything is stored locally in the extension's own browser storage (IndexedDB and `browser.storage.local`) and stays there until you delete it (dashboard → More… → Delete this site’s data) or remove the extension.
 
 - **Sites you turn capture on for:** request metadata (URLs, methods, statuses, timings, sizes, header names and selected header values), response bodies of API-like requests (size-capped samples), inferred JSON shapes, page data (visible text, inline JSON, links, forms, comments), cookies and web storage entries, WebSocket messages if you enabled that option, findings and change history. In request bodies, fields named like a password, PIN or card number are blanked before they are stored; a secret sent under an unusual name cannot be recognised.
+- **Who tracks the pages in your open tabs:** SiteLore counts which other companies each open page contacts, so that the popup can tell you. This count is kept in memory only, is dropped when the tab closes or Firefox restarts, and is never stored or sent. It also works in private windows.
+- **Sites where you block trackers, or allow them:** their addresses are saved in the settings, because SiteLore has to recognise them. This choice cannot be changed from a private window. It stays when you delete a site's records; you can remove it in Settings.
 - **Any site where you open the popup:** the popup reads the current page once to list the technologies it uses. That result is shown and not stored, unless the site is being captured.
 - **Private windows are never recorded**, even on sites you turned capture on for.
 - **Every page you visit, for vulnerability alerts (on by default):** when a page has loaded, and once more a few seconds later, SiteLore reads which known JavaScript libraries it uses and their versions, and compares them on your device. It does not read the page's text. The result is kept in memory for the open tab only and is never stored or sent. Notifications name the site and are handed to your system's notification center, except in private windows. Sites you mute are saved in the settings. You can limit this to sites you capture, or turn it off, in Settings.
 - **Settings and AI provider API keys:** in `browser.storage.local`. API keys are never included in exports.
 
 Nothing is captured on sites you have not turned capture on for (unless you enable "Capture every site I visit" in Settings).
+
+## Blocking and deleting
+
+Tracker blocking is off until you switch it on, for one site or for every site. SiteLore then cancels requests to known trackers before they leave your browser. The decision is made on your device, from a list in the extension and the lists built into Firefox.
+
+"Delete what this site stored" in the popup deletes the site's cookies, in every container, and its saved items in open tabs, after you confirm. It does not delete databases and caches, and says so.
 
 ## When SiteLore connects to the network itself
 
@@ -24,7 +32,7 @@ Nothing is captured on sites you have not turned capture on for (unless you enab
 
 ## Exports
 
-Exports (JSON, Markdown, OpenAPI, Postman) are files you download and share yourself. Cookie and storage values are masked in exports unless you allow them in Settings; in stored requests, responses and WebSocket messages, sensitive fields (passwords, tokens, emails, phone numbers…) and token-like strings are masked. AI provider keys are never exported. Masking works by names and patterns, and exports include addresses and visible text of the pages you visited, so read a file before you share it.
+Exports (JSON, Markdown, OpenAPI, Postman, HAR, TypeScript) are files you download and share yourself. Cookie and storage values are masked in exports unless you allow them in Settings; in stored requests, responses and WebSocket messages, sensitive fields (passwords, tokens, emails, phone numbers…) and token-like strings are masked. AI provider keys are never exported. Masking works by names and patterns, and exports include addresses and visible text of the pages you visited, so read a file before you share it.
 
 ## Contact
 

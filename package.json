@@ -1,8 +1,8 @@
 {
   "name": "sitelore",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
-  "description": "AI-powered Firefox extension that maps every request, API endpoint and JSON on a website into a local knowledge base.",
+  "description": "See who tracks you, block them and understand any website. Requests, APIs, speed and security for developers. All on your device.",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",

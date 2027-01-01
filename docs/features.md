@@ -2,6 +2,49 @@
 
 [← Back to the README](../README.md)
 
+## Tracker protection
+
+The popup counts, for every open page, which other companies it contacted and which of them are known for tracking. This works on any page, recorded or not, and lives in memory only.
+
+- **Block trackers on this site** cancels their requests before they leave the browser. **Settings → Tracker protection** does it on every site, with a list of exceptions.
+- **What is blocked:** known advertising and visit-measuring services, from SiteLore's own list and the lists built into Firefox. Some addresses are blocked only in part: the Facebook pixel is, signing in with Facebook is not.
+- **What is not:** payments, sign-in, captchas, consent dialogs, video, shared files, styles and fonts. Chat, feature switches and error reports (Intercom, LaunchDarkly, Sentry and similar) are shown as trackers but left alone, because pages break without them.
+- **It is per address.** `www.example.com` and `m.example.com` are two sites. Requests made by a service worker are neither counted nor blocked.
+- **It is not a full content blocker.** It has no cosmetic filters and no filter-list subscriptions. It works next to one: requests another add-on stopped are not counted as sent.
+- **Delete what this site stored** removes the site's cookies, in every container, and its saved items in open tabs. Databases and caches stay; the message says how to delete those in Firefox.
+
+## Your sites
+
+The dashboard starts with every recorded site: risk, companies that track, vulnerable libraries, requests, space used and last visit.
+
+- **Who follows you** lists companies present on more than one of your sites. They could link your visits; it does not show that they did. A company's own sites are left out.
+- **Search every site** finds a domain, part of an address, a technology, a company, a finding or a field name.
+- **Compare two sites** puts risk, trackers, technologies and headers side by side.
+
+## Speed
+
+Needs a recorded page load. Each load can be picked from a list.
+
+- **What would help** ranks suggestions by what they would save: large images and scripts, missing compression, files the browser may not keep, repeated and redirected requests, slow answers, heavy third parties, failures. Each opens to the files and numbers behind it. Savings are estimates.
+- **What loaded when** draws every request on a time axis, split into waiting and receiving.
+- The newest 4,000 requests are looked at. *Look for newer page loads* reads them again.
+
+## Security
+
+Fourteen checks on what the browser saw: encryption, HSTS, content security policy, framing, file types, referrer, camera and location, login cookies, logins in local storage, libraries, source maps, CORS, scripts from other companies and version numbers in headers.
+
+- Each check opens to what it means, **what was seen** and **how to fix it**.
+- **Settings to copy** writes only the headers that are missing or weak, for nginx, Apache, Caddy, Cloudflare Pages or Netlify, Express and Next.js. Read them and try them on a test system first.
+- **A policy from real traffic** lists what your pages were seen loading. It is a *Report-Only* policy, so browsers report what it would stop and stop nothing. Trackers can be left out.
+- Headers come from the last page you loaded. This is a look from the outside, not a security audit.
+
+## Tools for developers
+
+- **Copy as code.** The details of an address show its newest request as curl, JavaScript `fetch`, Python `requests` or PowerShell. Logins become placeholders such as `YOUR_TOKEN`, and secrets in addresses and bodies are masked.
+- **TypeScript types** for one address in its details, or for the whole site in the Export menu. They are worked out from the answers seen, so a field is optional when it was missing at least once.
+- **HAR export** for the network tools of browsers and other analysers. Bodies that were kept are included with secrets masked; cookies and request headers are left out.
+- **Quick search** with `Ctrl+K` or `/` (`Cmd+K` on a Mac) finds sections, sites, addresses, technologies, findings, pages, cookies and settings. `?` lists all shortcuts.
+
 ## Technology detection (open source)
 
 SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, web servers, CDNs, analytics, tag managers, payment providers, A/B testing tools and more, with versions when they can be read) using the **[webappanalyzer](https://github.com/enthec/webappanalyzer)** fingerprint rules: an open-source (**GPL-3.0**), community-maintained fork of the rules Wappalyzer published before it went closed-source.

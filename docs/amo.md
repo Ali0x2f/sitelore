@@ -4,11 +4,11 @@ Everything to paste into the AMO submission form, plus notes for the reviewer.
 
 ## Steps
 
-1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.5.0.zip`.
+1. `npm ci && npm run check && npm run build`: creates `web-ext-artifacts/sitelore-0.6.0.zip`.
 2. Go to https://addons.mozilla.org/developers/addon/submit/distribution and sign in.
 3. Choose **On this site** (listed) and upload the zip.
 4. Source code: SiteLore has **no build step, no bundler, no minification**. Answer **No** to "Do you need to submit source code?" (the package *is* the source). If a reviewer asks, point them to this repository and tag.
-5. Fill in the listing with the text below, add screenshots (`docs/screenshots/`: summary, popup, traffic, graphql, messages, storage, changes; regenerate with `CHROME=… npm run screenshots`), set the privacy policy (paste `PRIVACY.md`).
+5. Fill in the listing with the text below, add screenshots (`docs/screenshots/`: popup, summary, home, speed, security, traffic, graphql, messages, storage, changes; regenerate with `CHROME=… npm run screenshots`), set the privacy policy (paste `PRIVACY.md`).
 6. Paste the reviewer notes below into **Notes to Reviewer**.
 7. After approval, download the signed `.xpi` from AMO and attach it to the GitHub release.
 
@@ -19,11 +19,11 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 **Name:** SiteLore
 
 **Summary** (250 characters max):
-> Map every request, API endpoint, JSON payload, cookie and WebSocket message of a site into a local knowledge base. Find hidden endpoints, unused GraphQL fields and the tech stack. Works without AI; AI is optional.
+> See who tracks you, block them, and understand any website in plain words. For developers: every request, API and GraphQL operation, page speed and security checks with fixes to copy. Everything stays on your device.
 
-**Categories:** Web Development · Privacy & Security
+**Categories:** Privacy & Security · Web Development
 
-**Tags:** api, developer tools, security, privacy, graphql, websocket, json, openapi, recon, bug bounty
+**Tags:** privacy, tracker blocker, security, developer tools, performance, api, graphql, websocket, openapi, cookies
 
 **Support site:** https://github.com/Ali0x2f/sitelore/issues · **Homepage:** https://github.com/Ali0x2f/sitelore
 
@@ -31,11 +31,20 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 
 **Description:**
 
-> SiteLore turns the sites you choose into a local, searchable knowledge base of how they work, right in your browser. Nothing leaves your device unless you configure an AI provider.
+> SiteLore shows what websites do while you use them. Everything runs on your device, and nothing is sent anywhere unless you set up an AI provider yourself.
 >
-> **Plain words first.** The Summary tells you whether anything about a site is worrying, what was found and who else hears about your visit. Every finding opens to its evidence, and every request and address is one tab away.
+> **If you just browse**
+> • Click the button on any page to see which companies track you there, and block them with one switch, on that site or everywhere
+> • Read a verdict in plain words: is this site worrying, why, and what you can do about it
+> • See which companies can link your visits across your sites, and delete what a site stored
+> • Be told when a site runs software with known weaknesses
 >
-> **Quiet by design.** System font, light or dark like your system, and colour only where something is wrong. Private windows are never recorded.
+> **If you run a website**
+> • Speed: what makes a page slow, what would help most and a timeline of every request
+> • Security: checks on encryption, headers, cookies and libraries, with settings to copy for nginx, Apache, Caddy, Cloudflare, Netlify, Express and Next.js, and a content security policy drafted from real traffic
+> • What changed since your last visit: new addresses, removed fields, new versions, new trackers
+>
+> **If you write or test software, there is much more.**
 >
 > **What it maps**
 > • Every request: endpoints grouped into URL templates (/users/{id}), statuses, auth kinds, hosts and third parties
@@ -50,9 +59,8 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 > • Fields the API returns but the page never shows, feeds, source maps, secret-looking strings, staging hosts
 > • GraphQL operations, the schema (from traffic or by introspection on request) and the fields the UI never uses
 > • Sketchy behavior: fingerprinting, clipboard reads, pop-ups, autofill traps, invisible frames, with a risk score
-> • What changed since your last visit: new endpoints, removed fields, new deploys, new trackers
 >
-> **Exports**: one-page summary, knowledge base JSON, Markdown report, OpenAPI 3.1 spec, Postman collection.
+> **Exports**: readable summary, Markdown report, JSON, OpenAPI 3.1, Postman, HAR and TypeScript types. Any request can be copied as curl, JavaScript, Python or PowerShell.
 >
 > **AI is optional.** Plug in Ollama (local), DeepSeek, Gemini, an OpenAI-compatible endpoint or Claude to get plain-English explanations of each endpoint and a site summary. SiteLore compacts and caches what it sends to keep token use low, and shows the estimated cost before each run.
 >
@@ -60,12 +68,13 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 
 ## Notes to reviewer
 
-> **No build step.** The package is the source: plain ES modules, no bundler, no minified or obfuscated code. Repository: https://github.com/Ali0x2f/sitelore (tag v0.5.0). Run `npm ci && npm test && npm run e2e` to execute the unit tests and an end-to-end simulation of the background code.
+> **No build step.** The package is the source: plain ES modules, no bundler, no minified or obfuscated code. Repository: https://github.com/Ali0x2f/sitelore (tag v0.6.0). Run `npm ci && npm test && npm run e2e` to execute the unit tests and an end-to-end simulation of the background code.
 >
 > **Permissions**
-> • `webRequest` + `webRequestBlocking`: to observe requests on sites the user switched capture on for, and to keep the last page's response headers per tab in memory (never stored) for the popup's technology glance. `webRequestBlocking` is needed only for `filterResponseData`, which copies response bodies of API-like requests; data is passed through unchanged and website requests are never blocked, redirected or modified. The one header change is on SiteLore's own calls to a local Ollama server (the `Origin` header is removed, because Ollama rejects extension origins).
+> • `webRequest` + `webRequestBlocking`: to observe requests on sites the user switched capture on for, and to keep the last page's response headers per tab in memory (never stored) for the popup's technology glance. `webRequestBlocking` has two uses. `filterResponseData` copies response bodies of API-like requests on recorded sites; the data is passed through unchanged. And **tracker blocking, off by default**: when the user switches it on for a site (popup) or for every site (Settings), requests to known trackers are cancelled in `background/protect.js`. The rules are in the package (`lib/protect.js`, `lib/classify.js`, `lib/companies.js`) and use Firefox's own `urlClassification`; no filter list is downloaded. The blocking listener is only registered while blocking is on somewhere, apart from the moment at startup until the settings are read. Requests are never redirected or modified. The one header change is on SiteLore's own calls to a local Ollama server (the `Origin` header is removed, because Ollama rejects extension origins).
+> • To tell the user who tracks a page, `background/protect.js` counts per open tab which other companies are contacted. This is in memory only and never stored.
 > • `<all_urls>`: the user picks which sites to capture from the popup (off for every site by default); host access is needed for webRequest and for content scripts on those sites. Content scripts are registered dynamically only for captured sites (`browser.contentScripts.register`); the vulnerability check described below runs on every site unless the user limits it.
-> • `cookies`: lists the captured site's cookies for the storage analysis (values stay local).
+> • `cookies`: lists the captured site's cookies for the storage analysis (values stay local), and deletes the current site's cookies when the user clicks "Delete what this site stored" and confirms.
 > • `tabs`: current tab URL for the popup, and the "Record and reload" button.
 > • `notifications`: tells the user when a page runs a library version with known vulnerabilities (configurable, can be turned off).
 > • `storage`, `unlimitedStorage`: the local knowledge base (IndexedDB) can grow large on busy sites.
@@ -76,8 +85,10 @@ Self-distribution instead: `npx web-ext sign --channel unlisted --api-key … --
 >
 > **Network requests SiteLore makes itself**: the rule files, logos and vulnerability list above; AI providers only if the user configures one and grants the optional `websiteContent` data-collection permission (prompted when saving settings); and user-initiated requests to the inspected site (script scan as part of "Check", opt-in probe, GraphQL introspection/query after a confirm dialog, mutations are never sent).
 >
-> **Private windows:** nothing from them is stored, even on sites the user records. If the user allows SiteLore there, the popup and the vulnerability alerts work from memory only.
+> **Private windows:** nothing from them is stored, even on sites the user records. If the user allows SiteLore there, the popup, tracker blocking and the vulnerability alerts work from memory only, and the blocking switch cannot be changed there because that would save the address.
 >
 > **Data collection:** `data_collection_permissions.required: ["none"]`, `optional: ["websiteContent"]` (AI only). No telemetry, no developer server.
 >
-> **To test:** open any site → SiteLore popup → "Record and reload" → browse → open the popup again and click its main button for the dashboard, then "Check"; the tabs below the header have the details. The popup's "Built with" section works on any page without capture.
+> **First run:** a welcome page (`welcome/`, part of the package) opens once after installation.
+>
+> **To test:** open any site → SiteLore popup, which names the trackers of the page; switch "Block trackers on this site" on and reload to see them blocked. Then → "Record and reload" → browse → open the popup again and click its main button for the dashboard, then "Check"; the tabs below the header have the details. The popup's "Built with" section works on any page without capture.
