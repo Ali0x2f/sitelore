@@ -200,6 +200,7 @@ const LISTENERS = {
     const auth = [];
     for (const h of d.requestHeaders || []) {
       const k = h.name.toLowerCase();
+      if (k === 'cache-control' && /no-cache/i.test(h.value || '') && rec.type === 'main_frame') rec.forced = true; // reloaded without the browser's copies
       if (k === 'authorization') auth.push(authName((h.value || '').trim().split(/\s/)[0]));
       else if (k === 'cookie') auth.push('cookie');
       else if (/^x-(api-key|auth|access-token|csrf|xsrf)/.test(k)) auth.push(k);

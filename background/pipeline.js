@@ -1,7 +1,7 @@
 // Turns raw captured records into the knowledge base: classify → template → dedupe → schema.
 // Writes are buffered and flushed in batches so heavy pages don't hammer IndexedDB.
 import * as kb from './kb.js';
-import { classify, fingerprint } from '../lib/classify.js';
+import { classify, fingerprint, NEVER_SENT, OLD_TECH_NAMES } from '../lib/classify.js';
 import { templateUrl, graphqlOperation } from '../lib/template.js';
 import { infer, merge, schemaHash } from '../lib/schema.js';
 import { hash, safeUrl, transferSize, tryParseJSON, tryParseNDJSON, truncate } from '../lib/util.js';
@@ -46,7 +46,10 @@ function ensureLoaded(origin) {
 
 async function load(origin) {
   const [site, eps] = await Promise.all([kb.get('sites', origin), kb.byIndex('endpoints', 'origin', origin)]);
-  if (site && !sites.has(origin)) sites.set(origin, site);
+  if (site && !sites.has(origin)) {
+    for (const [old, name] of Object.entries(OLD_TECH_NAMES)) if (site.tech?.[old]) { site.tech[name] ||= site.tech[old]; delete site.tech[old]; }
+    sites.set(origin, site);
+  }
   for (const e of eps) if (!endpoints.has(e.id)) endpoints.set(e.id, e);
   const l = liveOf(origin);
   l.endpoints = eps.length;
@@ -163,6 +166,9 @@ export async function ingest(rec) {
   const hs = site.hosts[host] || (site.hosts[host] = { count: 0, bytes: 0, thirdParty, categories: {} });
   hs.count++;
   hs.bytes += rec.size || 0;
+  const unsent = (rec.isHop && !rec.status) || (!rec.status && NEVER_SENT.test(rec.error || ''));
+  if (unsent) hs.unsent = (hs.unsent || 0) + 1; // Firefox sent it on by itself, or nobody answered: this company was not told
+  else if (rec.size == null && !rec.isHop && rec.status !== 204 && rec.status !== 304) hs.unsized = (hs.unsized || 0) + 1;
   hs.categories[category] = (hs.categories[category] || 0) + 1;
   if (rec.setCookies?.length && !thirdParty) {
     for (const c of rec.setCookies) if (!site.cookies.includes(c) && site.cookies.length < 100) site.cookies.push(c);
@@ -175,7 +181,8 @@ export async function ingest(rec) {
   }
   noteSecurity(site, rec, thirdParty);
   const u = safeUrl(rec.url);
-  addTech(site, fingerprint({ headers: rec.resHeaders || {}, url: rec.url, path: u?.pathname, cookies: rec.setCookies || [] }), `${rec.method} ${truncate(redactUrl(rec.url), 80)}`);
+  // what another company's server runs on says nothing about this site: only which service it is counts
+  addTech(site, fingerprint(thirdParty ? { url: rec.url, path: '/' } : { headers: rec.resHeaders || {}, url: rec.url, path: u?.pathname, cookies: rec.setCookies || [] }), `${rec.method} ${truncate(redactUrl(rec.url), 80)}`);
   dirtySites.add(origin);
   for (const hook of requestHooks) { try { hook(site, rec, { category, thirdParty, host }); } catch (e) { console.error('[sitelore] hook', e); } }
 
@@ -189,6 +196,7 @@ export async function ingest(rec) {
     const a = site.assets[category] || (site.assets[category] = { count: 0, bytes: 0, hosts: {} });
     a.count++;
     a.bytes += rec.size || 0;
+    if (!unsent && rec.size == null && !rec.isHop && rec.status !== 304) a.unsized = (a.unsized || 0) + 1;
     a.hosts[host] = (a.hosts[host] || 0) + 1;
   } else {
     let template = templateUrl(rec.url, origin);
@@ -252,7 +260,7 @@ function speedFields(rec, category) {
   const { encoding, cacheControl, expiresIn, validator } = rec.transfer || {};
   const file = STATIC.has(category) || category === 'script'; // only for these is keeping a copy a question
   const all = {
-    start: Math.round(rec.ts), load: rec.load, wait: rec.wait, hop: rec.isHop, encoding,
+    start: Math.round(rec.ts), load: rec.load, forced: rec.forced, wait: rec.wait, hop: rec.isHop, encoding,
     ...(file ? { cacheControl, expiresIn, validator } : {}),
   };
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined && !Number.isNaN(v)));

@@ -19,7 +19,7 @@ export async function handlePageInfo({ page, inline, sender }) {
   for (const { name, kind } of tech) if (!site.tech[name]) site.tech[name] = { kind, evidence: 'page: ' + truncate(pageTpl, 80), first: Date.now() };
   for (const blob of inline || []) {
     if (blob.kind === 'window.__NEXT_DATA__' && !site.tech['Next.js']) site.tech['Next.js'] = { kind: 'frontend', evidence: '__NEXT_DATA__', first: Date.now() };
-    if (blob.kind === 'window.__NUXT__' && !site.tech.Nuxt) site.tech.Nuxt = { kind: 'frontend', evidence: '__NUXT__', first: Date.now() };
+    if (blob.kind === 'window.__NUXT__' && !site.tech['Nuxt.js']) site.tech['Nuxt.js'] = { kind: 'frontend', evidence: '__NUXT__', first: Date.now() };
     if (blob.kind === 'window.__APOLLO_STATE__' && !site.tech.Apollo) site.tech.Apollo = { kind: 'api', evidence: '__APOLLO_STATE__', first: Date.now() };
   }
   pipeline.markSiteDirty(origin);

@@ -73,7 +73,9 @@ export function summaryView(s, ui) {
   const score = site.sketchyScore;
   const hosts = Object.entries(site.hosts || {}).sort((a, b) => b[1].count - a[1].count);
   const headers = Object.entries(site.securityHeaders || {});
-  const missing = headers.filter(([, x]) => !x).length;
+  const OPEN = 'access-control-allow-origin'; // not sending it is the safe default
+  const missing = headers.filter(([k, x]) => !x && k !== OPEN).length;
+  const sizeOf = (x) => (x.unsized ? (x.bytes ? `at least ${formatBytes(x.bytes)}` : 'not known') : formatBytes(x.bytes)); // some servers do not say
   const kinds = Object.entries(site.categories || {}).sort((a, b) => b[1] - a[1]);
   const ai = site.summary;
   const details = [h('h2', {}, 'More details'), h('div', { class: 'rows' },
@@ -87,12 +89,12 @@ export function summaryView(s, ui) {
     section('hidden', 'What the pages do not show', '', h('p', {}, `${topic('hidden').headline}.`), lines(topic('hidden'))),
     section('data', 'How it loads its data', '', h('p', {}, `${topic('data').headline}.`), lines(topic('data'))),
     section('hosts', 'All servers contacted', String(hosts.length),
-      h('table', {}, head('Server', 'Requests', 'Size', 'Used for'), h('tbody', {}, ...cut('hosts', hosts, 60).map(([host, x]) => h('tr', {}, h('td', { class: 'url' }, host, x.thirdParty ? null : h('span', { class: 'muted' }, ' (this site)')), h('td', {}, x.count.toLocaleString()), h('td', {}, formatBytes(x.bytes)),
+      h('table', {}, head('Server', 'Requests', 'Size', 'Used for'), h('tbody', {}, ...cut('hosts', hosts, 60).map(([host, x]) => h('tr', {}, h('td', { class: 'url' }, host, x.thirdParty ? null : h('span', { class: 'muted' }, ' (this site)')), h('td', {}, x.count.toLocaleString()), h('td', {}, sizeOf(x)),
         h('td', {}, Object.entries(x.categories || {}).map(([c, n]) => `${c} ${n}`).join(', ')))))), more('hosts', hosts.length, 60)),
     section('kinds', 'What was loaded', `${s.counts.requests.toLocaleString()} requests`,
-      h('table', {}, head('Kind', 'Requests', 'Files', 'Size'), h('tbody', {}, ...kinds.map(([c, n]) => h('tr', {}, h('td', {}, c), h('td', {}, n.toLocaleString()), h('td', {}, site.assets?.[c]?.count ?? ''), h('td', {}, site.assets?.[c] ? formatBytes(site.assets[c].bytes) : '')))))),
+      h('table', {}, head('Kind', 'Requests', 'Files', 'Size'), h('tbody', {}, ...kinds.map(([c, n]) => h('tr', {}, h('td', {}, c), h('td', {}, n.toLocaleString()), h('td', {}, site.assets?.[c]?.count ?? ''), h('td', {}, site.assets?.[c] ? sizeOf(site.assets[c]) : '')))))),
     headers.length ? section('headers', 'Security headers', missing ? `${missing} missing` : 'all present',
-      h('dl', {}, ...headers.flatMap(([k, x]) => [h('dt', { class: 'mono' }, k), h('dd', { class: x ? 'mono' : '' }, x || 'missing')]))) : null)];
+      h('dl', {}, ...headers.flatMap(([k, x]) => [h('dt', { class: 'mono' }, k), h('dd', { class: x ? 'mono' : '' }, x || (k === OPEN ? 'not sent, which is the safe choice' : 'missing'))]))) : null)];
 
   return h('div', { class: 'summary' },
     h('div', {}, ...top, ...found, ...details,
