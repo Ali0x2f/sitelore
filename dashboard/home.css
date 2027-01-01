@@ -1,1 +1,47 @@
 /* Your sites */
+.home p { max-width: 75ch; }
+.home .rows.other { margin-top: 20px; }
+.home .line .muted { margin-left: 6px; }
+.home .toolbar input[type=search] { max-width: 480px; }
+
+.sites th[scope=row] { font-weight: 400; overflow-wrap: anywhere; min-width: 150px; }
+.sites th[scope=row] .link { text-align: left; overflow-wrap: anywhere; }
+.sites thead .link { color: inherit; text-align: left; text-decoration: none; }
+.sites thead .link:hover { color: var(--ink); text-decoration: underline; }
+.sites thead [aria-sort] .link { color: var(--ink); font-weight: 600; }
+.sites thead [aria-sort=ascending] .link::after { content: " ↑"; }
+.sites thead [aria-sort=descending] .link::after { content: " ↓"; }
+.sites tbody td:nth-child(n+5) { white-space: nowrap; }
+
+.match { margin: 16px 0; border-top: 1px solid var(--line); }
+.match h3 { font-size: 14px; margin: 12px 0 6px; }
+.match dl { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.match dt { color: var(--muted); }
+.match dd { margin: 0; overflow-wrap: anywhere; }
+.match ul { list-style: none; margin: 0; padding: 0; }
+.match li { margin-bottom: 4px; }
+.match .link { text-align: left; overflow-wrap: anywhere; }
+
+.pick select { max-width: 260px; }
+.sides { table-layout: fixed; }
+.sides th { font-weight: 400; overflow-wrap: anywhere; }
+.sides thead th { color: var(--ink); font-weight: 600; }
+.sides td { overflow-wrap: anywhere; }
+.sides.shared { margin-top: 28px; }
+
+@media (max-width: 720px) {
+  /* each row becomes a short list: name of the column on the left, its value on the right */
+  .stack, .stack tbody { display: block; }
+  .stack thead tr { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .stack thead th { border: 0; padding: 0; }
+  .sites thead th:last-child, .sides thead { display: none; }
+  .stack tbody tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .stack tbody th, .stack tbody td { display: block; border: 0; padding: 2px 0; }
+  .stack tbody td { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+  .sides tbody td { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .stack tbody td::before { content: attr(data-label); color: var(--muted); overflow-wrap: anywhere; }
+  .stack tbody th[scope=row] { font-weight: 600; }
+  .stack td .small { display: inline; margin-left: 4px; }
+  .match dl { grid-template-columns: 1fr; gap: 0; } .match dd { margin-bottom: 8px; }
+  .pick label, .pick select { width: 100%; max-width: none; }
+}

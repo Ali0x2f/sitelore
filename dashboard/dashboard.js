@@ -152,6 +152,7 @@ const ui = {
   state,                                   // { origin, site, endpoints, sites, open: Set (survives redraws), … }
   load, send, refresh,                     // load() caches until the next refresh and adds the origin
   redraw: () => renderView(),
+  reloadSites: () => loadSites(),          // after sites were added or deleted: the list in the header
   go: (tab) => go(tab), routeTo: (origin, tab) => routeTo(origin, tab),
   search: (...a) => search(...a), group: (...a) => group(...a),
   openEndpoint: (e) => openEndpoint(e), openTech: (name, t) => openTech(name, t),
@@ -571,7 +572,7 @@ async function renderView() {
   const name = here();
   document.querySelectorAll('#tabs a').forEach((a) => { if (a.dataset.tab === state.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   let node;
-  try { node = state.origin ? await views[state.tab]() : emptyState(); }
+  try { node = state.origin ? await views[state.tab]() : await emptyState(); }
   catch (e) {
     console.error(e);
     node = h('div', { class: 'empty' }, h('p', {}, h('b', { class: 'bad' }, 'This view could not be shown. '), e.message), h('button', { onclick: () => refresh() }, 'Try again'));
