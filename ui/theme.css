@@ -72,3 +72,14 @@ a.brand:hover { color: var(--accent); }
 .logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 3px; vertical-align: -3px; background: var(--hover); color: var(--muted); font: 600 10px/1 var(--sans); overflow: hidden; }
 .logo.img { background: #ffffff; }
 .logo img { width: 14px; height: 14px; object-fit: contain; }
+
+/* high contrast: backgrounds are replaced there, so what is only told by one has to say it with a system colour */
+@media (forced-colors: active) {
+  .group button[aria-pressed=true], .ws-item.on, .gql-item.on { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  nav a { border-bottom-color: Canvas; } nav a[aria-current=page] { border-bottom-color: Highlight; }
+  .scale i { border: 1px solid CanvasText; }
+  .scale .on, .waterfall .bar { forced-color-adjust: none; background: CanvasText !important; }
+  .waterfall .bar.failed { background: Highlight !important; }
+  .waterfall .wait { forced-color-adjust: none; background: GrayText; }
+  .gql-dot.used { forced-color-adjust: none; background: CanvasText; }
+}

@@ -29,6 +29,7 @@
 
 @media (max-width: 720px) {
   .waterfall { font-size: 12px; }
+  .waterfall thead td.time span:nth-child(even) { display: none; }
   .waterfall th:first-child { width: 31%; }
   .waterfall th:nth-child(n+2), .waterfall tbody td { width: 51px; }
   .waterfall td.time { width: auto; padding-left: 12px; }

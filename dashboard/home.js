@@ -117,19 +117,22 @@ async function changed(message) {
   ui.say(message);
 }
 
+/** Not `disabled`, which would drop the keyboard's place in the page. */
+const busy = (button, on = true) => { if (on && button.ariaDisabled) return true; button.ariaDisabled = on ? 'true' : null; return false; };
+
 async function record(r, button) {
-  button.disabled = true;
+  if (busy(button)) return;
   try {
     await ui.send('toggleCapture', { origin: r.origin, on: !r.recording });
     await changed(r.recording ? `${r.name} is no longer recorded. What was recorded stays here.` : `Recording ${r.name}. Reload its tab to record everything from the start.`);
-  } catch (e) { button.disabled = false; ui.say(`⚠ ${e.message}`); }
+  } catch (e) { busy(button, false); ui.say(`⚠ ${e.message}`); }
 }
 
 async function remove(sites, button) {
   const one = sites.length === 1;
   const names = one ? sites[0].name : `these ${sites.length} sites`;
   if (!confirm(`Delete everything stored for ${names} and stop recording ${one ? 'it' : 'them'}?${one ? '' : `\n\n${listOf(sites.map((s) => s.name), 15)}\n`}\nThis cannot be undone. Export first if you want to keep a copy.`)) return;
-  button.disabled = true;
+  if (busy(button)) return;
   let done = 0;
   try {
     let last;
@@ -139,7 +142,7 @@ async function remove(sites, button) {
     deep.asked = ''; // its matches are gone too
     await changed(one ? last.message : `Deleted everything recorded for ${sites.length} sites.${kept ? ' Muted alerts and choices about trackers are kept, see Settings.' : ''}`);
   } catch (e) {
-    button.disabled = false;
+    busy(button, false);
     if (done) await changed(''); // some are gone already
     ui.say(`⚠ ${e.message}`);
   }
@@ -212,7 +215,7 @@ async function comparison(rows) {
   if (rows.length < 2) return [];
   for (const key of ['a', 'b']) if (!rows.some((r) => r.origin === view[key])) view[key] = '';
   const byName = sortRows(rows, 'name', 'asc');
-  const pick = (key, label, other) => h('label', {}, label, ' ', h('select', { 'data-k': `cmp:${key}`, onchange: (e) => { view[key] = e.target.value; e.target.blur(); ui.redraw(); } },
+  const pick = (key, label, other) => h('label', {}, label, ' ', h('select', { 'data-k': `cmp:${key}`, onchange: (e) => { view[key] = e.target.value; ui.redraw(); } },
     h('option', { value: '' }, 'Choose a site'), ...byName.map((r) => h('option', { value: r.origin, selected: r.origin === view[key], disabled: !!r.origin && r.origin === view[other] }, r.name))));
   const out = [h('h2', {}, 'Compare two sites'), h('div', { class: 'toolbar pick' }, pick('a', 'First', 'b'), pick('b', 'Second', 'a'))];
   if (!view.a || !view.b) return out;

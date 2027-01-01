@@ -106,7 +106,7 @@ export async function detect({ origin }) {
   pipeline.markSiteDirty(origin);
   await pipeline.flush();
   const { score, level } = site.sketchyScore;
-  return { ...site.sketchyScore, message: `Sketchy-behaviour check: ${score}/100 (${level}) · ${findings.length} signals` };
+  return { ...site.sketchyScore, message: `Sketchy-behaviour check: ${score}/100 (${level}) · ${findings.length} ${findings.length === 1 ? 'signal' : 'signals'}` };
 }
 
 export async function getSketchy({ origin }) {

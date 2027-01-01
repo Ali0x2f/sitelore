@@ -61,7 +61,7 @@ export async function checkpoint({ origin, manual = false }) {
     await kb.put('history', rev);
     await kb.pruneRequests(origin, HISTORY_CAP, 'history');
     browser.runtime.sendMessage({ type: 'historyUpdated', origin }).catch(() => {});
-    return { changes: changes.length, message: rev.baseline ? 'Baseline recorded' : `${rev.counts.change} changes, ${rev.counts.discovery} discoveries` };
+    return { changes: changes.length, message: rev.baseline ? 'Baseline recorded' : `${rev.counts.change} ${rev.counts.change === 1 ? 'change' : 'changes'}, ${rev.counts.discovery} ${rev.counts.discovery === 1 ? 'discovery' : 'discoveries'}` };
   } finally {
     running.delete(origin);
   }
