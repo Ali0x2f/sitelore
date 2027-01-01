@@ -126,7 +126,7 @@ export async function upsertEndpoint({ origin, method, template, category, host,
 }
 
 /** Merge a JSON payload into an endpoint's schema and keep a small sample. */
-export function absorbJSON(ep, json, { url, status, rawText, requestBody, truncated }) {
+export function absorbJSON(ep, json, { url, status, rawText, requestBody, requestType, truncated }) {
   const node = infer(json);
   ep.schema = merge(ep.schema, node);
   const h = schemaHash(ep.schema);
@@ -134,7 +134,7 @@ export function absorbJSON(ep, json, { url, status, rawText, requestBody, trunca
   sampleBuffer.push({
     endpointId: ep.id, origin: ep.origin, url: redactUrl(url), ts: Date.now(), status,
     body: truncate(rawText ?? JSON.stringify(json), SAMPLE_BODY_CAP), truncated: !!truncated,
-    requestBody: requestBody ? truncate(requestBody, 4096) : undefined,
+    requestBody: requestBody ? truncate(requestBody, 4096) : undefined, requestType: requestBody ? requestType : undefined,
   });
   liveOf(ep.origin).bodies++;
   dirtyEndpoints.add(ep.id);
@@ -147,6 +147,7 @@ export async function ingest(rec) {
   const settings = await getSettings();
   const origin = rec.origin;
   rec.requestBody = scrubTyped(rec.requestBody);
+  const requestType = rec.requestBody && rec.reqContentType ? truncate(rec.reqContentType.replace(/;\s*boundary=.*$/i, ''), 120) : undefined;
   const site = await getSite(origin);
   const graphqlOp = /graphql|gql/i.test(rec.url) || /"query"\s*:/.test(rec.requestBody || '')
     ? graphqlOperation(rec.url, rec.requestBody) : null;
@@ -207,9 +208,13 @@ export async function ingest(rec) {
     if (rec.requestBody) {
       const rj = tryParseJSON(rec.requestBody);
       const reqTypes = ep.reqTypes || (ep.reqTypes = []);
+      const multipart = /^multipart\//.test(requestType || '') && [...rec.requestBody.matchAll(/form-data; name="([^"]*)"[^\r\n]*(?:\r\n[^\r\n]+)*\r\n\r\n([\s\S]*?)\r\n--/g)].map((m) => [m[1], m[2]]);
       if (rj !== undefined) {
         ep.reqSchema = merge(ep.reqSchema, infer(rj));
         if (!reqTypes.includes('application/json')) reqTypes.push('application/json');
+      } else if (multipart?.length) {
+        ep.reqSchema = merge(ep.reqSchema, infer(Object.fromEntries(multipart)));
+        if (!reqTypes.includes('multipart/form-data')) reqTypes.push('multipart/form-data');
       } else if (/^[\w%.\-[\]]+=/.test(rec.requestBody)) {
         const form = Object.fromEntries(new URLSearchParams(rec.requestBody));
         ep.reqSchema = merge(ep.reqSchema, infer(form));
@@ -221,11 +226,11 @@ export async function ingest(rec) {
       const json = parseBody(rec.body, rec.contentType);
       if (json !== undefined) {
         // a body that cannot be read as a shape must not cost the record of the request
-        try { absorbJSON(ep, json, { url: rec.url, status: rec.status, rawText: rec.body, requestBody: rec.requestBody, truncated: rec.truncated }); } catch (e) { console.error('[sitelore] schema', e); }
+        try { absorbJSON(ep, json, { url: rec.url, status: rec.status, rawText: rec.body, requestBody: rec.requestBody, requestType, truncated: rec.truncated }); } catch (e) { console.error('[sitelore] schema', e); }
       }
       else {
         // XML/feeds/plain text: keep a small raw sample only
-        sampleBuffer.push({ endpointId: ep.id, origin, url: redactUrl(rec.url), ts: Date.now(), status: rec.status, body: truncate(rec.body, 8192), requestBody: rec.requestBody ? truncate(rec.requestBody, 4096) : undefined });
+        sampleBuffer.push({ endpointId: ep.id, origin, url: redactUrl(rec.url), ts: Date.now(), status: rec.status, body: truncate(rec.body, 8192), requestBody: rec.requestBody ? truncate(rec.requestBody, 4096) : undefined, requestType: rec.requestBody ? requestType : undefined });
       }
     }
   }

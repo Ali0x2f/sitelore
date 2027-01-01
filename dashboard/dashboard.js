@@ -417,7 +417,7 @@ async function graphqlView() {
     (() => {
       const types = (schema?.types || []).filter((t) => !rootNames.has(t.name) && t.kind !== 'SCALAR' && matches(t.name)).sort((a, b) => a.name.localeCompare(b.name));
       return types.length ? h('div', {}, h('h4', {}, `Types (${types.length})`), ...types.slice(0, 400).map((t) => h('a', { href: '#', class: `gql-item${G.sel?.kind === 'type' && G.sel.name === t.name ? ' on' : ''}`, onclick: (e) => { e.preventDefault(); select({ kind: 'type', name: t.name }); } },
-        h('span', { class: 'gql-kind' }, t.kind === 'INPUT_OBJECT' ? 'input' : t.kind.toLowerCase().slice(0, 5)), t.name, t.inferred ? h('span', { class: 'muted' }, ' ?') : null, flag(t.name)))) : null;
+        h('span', { class: 'gql-kind' }, ({ INPUT_OBJECT: 'input', OBJECT: 'type', INTERFACE: 'interface' })[t.kind] || t.kind.toLowerCase()), t.name, t.inferred ? h('span', { class: 'muted' }, ' ?') : null, flag(t.name)))) : null;
     })());
 
   // --- right: detail / overview

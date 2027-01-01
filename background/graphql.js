@@ -100,7 +100,7 @@ export async function introspect({ origin, url, headers }) {
   if (!s) {
     const why = res.json?.errors?.[0]?.message || (res.json ? 'no schema in the response' : `HTTP ${res.status}, not JSON`);
     await kb.put('meta', { ...prev, triedAt: Date.now(), lastError: truncate(`HTTP ${res.status}: ${why}`, 300) });
-    return { ok: false, message: `Introspection refused (HTTP ${res.status}): ${truncate(why, 200)}. The schema below is rebuilt from the site’s own traffic instead.` };
+    return { ok: false, message: `Introspection refused (HTTP ${res.status}): ${truncate(why, 200).replace(/\.$/, '')}. The schema below is rebuilt from the site’s own traffic instead.` };
   }
   const schema = compactSchema(res.json);
   await kb.put('meta', { key, origin, url: target, fetchedAt: Date.now(), schema, triedAt: Date.now(), lastError: null });

@@ -59,11 +59,18 @@ function transferFacts(headers) {
   return out;
 }
 
+/** Firefox gives the fields of a file upload as if it were an ordinary form, and of a file only its name. */
+function asMultipart(form) {
+  const line = '--SiteLoreFormBoundary';
+  const parts = [...new URLSearchParams(form)].map(([k, v]) => `${line}\r\nContent-Disposition: form-data; name="${k.replace(/"/g, '%22').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}"\r\n\r\n${v}\r\n`);
+  return `${parts.join('')}${line}--\r\n`;
+}
+
 function decodeRequestBody(rb) {
   if (!rb) return undefined;
   if (rb.formData) {
     const p = new URLSearchParams();
-    for (const [k, vs] of Object.entries(rb.formData)) for (const v of vs) p.append(k, v);
+    for (const [k, vs] of Object.entries(rb.formData)) for (const v of vs) p.append(k, v ?? '');
     return p.toString().slice(0, REQ_BODY_CAP);
   }
   if (rb.raw?.length) {
@@ -180,7 +187,7 @@ const LISTENERS = {
       requestId: d.requestId, tabId: d.tabId, origin, topHost: safeUrl(topUrl)?.hostname,
       pageUrl: d.type === 'main_frame' ? d.url : (d.documentUrl || topUrl),
       url: d.url, method: d.method, type: d.type, ts: d.timeStamp, load,
-      initiator: d.originUrl, requestBody: decodeRequestBody(d.requestBody),
+      initiator: d.originUrl, requestBody: decodeRequestBody(d.requestBody), isForm: !!d.requestBody?.formData,
       urlClassification: d.urlClassification, redirects: [...chain], completed: false, bodyDone: true,
     };
     pending.set(d.requestId, rec);
@@ -199,6 +206,7 @@ const LISTENERS = {
       if (k === 'content-type') rec.reqContentType = h.value;
       if (/^x-|^apollo|graphql/.test(k)) names.push(k);
     }
+    if (rec.isForm && /^multipart\/form-data/i.test(rec.reqContentType || '')) rec.requestBody = asMultipart(rec.requestBody);
     rec.reqHeaderNames = names;   // names only, never values
     rec.auth = [...new Set(auth)];
   }, ['requestHeaders']],
