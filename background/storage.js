@@ -43,11 +43,13 @@ function inTurn(origin, fn) {
 /** Cancel a pending cookie snapshot (after wipe/import). */
 export function forget(origin) { clearTimeout(timers.get(origin)); timers.delete(origin); }
 
-async function finalize(origin, entries) {
+async function finalize(origin, entries, web = false) {
   const site = await pipeline.getSite(origin);
   const live = entries.filter((e) => e.present !== false);
   const count = (area) => live.filter((e) => e.area === area).length;
+  const before = site.storageStats;
   site.storageStats = {
+    web: web || (before ? before.web !== false : false), // local and session storage of a page were read; earlier versions did not say
     cookies: count('cookie'), local: count('local'), session: count('session'),
     tokens: live.filter((e) => e.sensitive).length, tracking: live.filter((e) => e.kind === 'tracking-id').length,
     bytes: live.reduce((n, e) => n + e.size, 0), ts: Date.now(),
@@ -87,7 +89,7 @@ async function saveSnapshot({ origin, scope, local = {}, session = {}, idb = [] 
   await kb.putMany('storage', out);
   const site = await pipeline.getSite(origin);
   site.idb = { ...(site.idb || {}), [scope]: idb.slice(0, 50) };
-  await finalize(origin, [...byId.values()]);
+  await finalize(origin, [...byId.values()], true);
   return { entries: out.length };
 }
 

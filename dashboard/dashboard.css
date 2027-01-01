@@ -134,6 +134,7 @@ pre { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px
 .chatbox { display: flex; gap: 8px; margin-top: 14px; max-width: 760px; }
 .chatbox textarea { flex: 1; min-height: 60px; }
 
+@media (max-width: 1000px) { .sites th, .sites td { padding-right: 9px; } }
 @media (max-width: 900px) {
   .summary { grid-template-columns: minmax(0, 1fr); }
   .summary aside > h2:first-child { margin-top: 28px; }

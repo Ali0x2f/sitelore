@@ -196,12 +196,13 @@ const views = {
     const readable = (e) => ['session-id', 'auth-token'].includes(e.kind) && (e.area !== 'cookie' || !e.httpOnly); // login data any script on the page can take
     const cookies = live.filter((e) => e.area === 'cookie').length;
     const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+    const databases = Object.values(idb).flat().map((d) => d?.name).filter(Boolean);
     const facts = [
       live.some(readable) ? h('span', { class: 'bad' }, `Scripts on the page can read ${n(live.filter(readable).length, 'login token')}. `) : null,
       live.some((e) => e.kind === 'tracking-id') ? `${n(live.filter((e) => e.kind === 'tracking-id').length, 'item recognises', 'items recognise')} you. ` : null,
       live.some((e) => e.pii) ? `${n(live.filter((e) => e.pii).length, 'item contains', 'items contain')} personal data. ` : null,
       entries.length > live.length ? `${n(entries.length - live.length, 'item is', 'items are')} no longer there. ` : null,
-      Object.keys(idb).length ? `Databases: ${Object.values(idb).flat().map((d) => d.name).join(', ')}.` : null];
+      databases.length ? `Databases: ${databases.join(', ')}.` : null];
     const notes = (e) => [readable(e) ? h('span', { class: 'bad' }, 'scripts can read it') : null,
       ...[e.present === false && 'gone', e.jwt && (e.jwt.expired ? 'expired JWT' : 'JWT'), e.pii && `contains ${e.pii}`, e.thirdParty && 'other company', e.area === 'cookie' && !e.secure && 'not Secure', e.partition && 'partitioned'].filter(Boolean)];
     const AREA = { cookie: 'Cookie', local: 'Local storage', session: 'Session storage' };
@@ -560,7 +561,7 @@ function restore(view, was) {
   const f = was.focus;
   if (!f) return;
   const el = [...view.querySelectorAll(f.tag)].find((x) => (f.key ? x.dataset.k === f.key : x.textContent === f.text));
-  if (!el) return;
+  if (!el) { view.focus({ preventScroll: true }); return; } // its line is gone
   el.focus({ preventScroll: true });
   if (f.key?.startsWith('q:')) { el.value = f.value; el.setSelectionRange(f.from, f.to); } // typed while we were rendering
 }
@@ -721,7 +722,7 @@ function showProgress(done, total, label) {
 
 let backTo = null;
 function showDrawer() {
-  if ($('drawer').hidden) backTo = document.activeElement;
+  if ($('drawer').hidden) backTo = { el: document.activeElement, text: document.activeElement?.textContent };
   $('drawer').hidden = false;
   $('drawer').scrollTop = 0;
   $('drawer').focus();
@@ -729,7 +730,11 @@ function showDrawer() {
 function closeDrawer() {
   if ($('drawer').hidden) return;
   $('drawer').hidden = true;
-  if (backTo?.isConnected) backTo.focus();
+  if (!backTo) return;
+  // the list may have been drawn again meanwhile: go back to the same line of the new one
+  const { el, text } = backTo;
+  const same = el?.isConnected ? el : [...$('view').querySelectorAll(el?.localName || 'button')].find((x) => x.textContent === text);
+  (same || $('view')).focus();
 }
 
 async function setCapture(on) {
@@ -834,6 +839,17 @@ $('importFile').onchange = async (e) => {
 $('optsLink').onclick = (e) => { e.preventDefault(); browser.runtime.openOptionsPage(); };
 $('drawerClose').onclick = closeDrawer;
 const menus = [...document.querySelectorAll('details.menu')];
+for (const m of menus) {
+  const panel = m.querySelector(':scope > div');
+  m.addEventListener('toggle', () => { // where the button ends up depends on the width and the longest name: keep the list inside the window
+    if (!m.open) return;
+    panel.style.translate = '';
+    const { left, right } = panel.getBoundingClientRect();
+    const by = left < 8 ? 8 - left : Math.min(0, document.documentElement.clientWidth - 8 - right);
+    if (by) panel.style.translate = `${Math.round(by)}px`;
+  });
+  m.addEventListener('focusout', (e) => { if (e.relatedTarget && !m.contains(e.relatedTarget)) m.open = false; });
+}
 document.addEventListener('click', (e) => { for (const m of menus) if (m.open && (!m.contains(e.target) || e.target.closest('button'))) m.open = false; });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -871,7 +887,10 @@ browser.runtime.onMessage.addListener((m) => {
     await routeTo(null);
     showProgress(1, 1, `${m.origin} was deleted in another window.`);
   }, 500);
-  if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) loadSites().catch(() => {});
+  if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) {
+    const first = !state.sites.length;
+    loadSites().then(() => { if (first && state.sites.length && !state.origin) return renderView(); }).catch(() => {}); // "Record your first site" is done
+  }
 });
 
 async function readSettings() {
