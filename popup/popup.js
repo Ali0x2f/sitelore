@@ -19,9 +19,20 @@ let vulnerable = [];   // technologies on this page with known vulnerabilities
 const failed = (e) => flash('⚠ ' + e.message);
 function flash(text) { $('msg').textContent = text; }
 
+const siteOf = (t) => { try { const u = new URL(t.url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
 async function currentOrigin() {
   [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  try { const u = new URL(tab.url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; }
+  return siteOf(tab);
+}
+/** The page can move on to another site while the popup is open. Everything here is about one site, so start again. */
+function startAgain() { if (!leaving) { leaving = true; location.reload(); } }
+let leaving = false;
+/** Ask before every action: it must never hit a site that is no longer the one on screen. */
+async function stillHere() {
+  const now = await browser.tabs.get(tab.id).catch(() => null);
+  if (!leaving && now && siteOf(now) === origin) return true;
+  startAgain();
+  return false;
 }
 
 // ---------------------------------------------------------------- the answer: verdict, problems, one next step
@@ -96,6 +107,7 @@ function renderProblems() {
 }
 
 async function reload() {
+  if (!(await stillHere())) return;
   if (!enabled) await send('toggleCapture', { origin, on: true });
   flash('Reloading…');
   await browser.tabs.reload(tab.id, { bypassCache: true }); // skip the cache so every response passes through SiteLore
@@ -150,18 +162,21 @@ async function renderMute() {
   $('mute').textContent = muted ? 'Unmute this site' : 'Mute this site';
   $('mute').title = muted ? 'Show vulnerability alerts for this site again' : 'No more vulnerability alerts for this site';
   $('mute').onclick = async () => {
+    if (!(await stillHere())) return;
     try { await send('muteVulns', { origin, on: !muted, tabId: tab.id }); await renderMute(); } catch (e) { failed(e); }
   };
 }
 
 $('toggle').addEventListener('change', async (e) => {
   const on = e.target.checked;
+  if (!(await stillHere())) return;
   try { await send('toggleCapture', { origin, on }); flash(on ? '' : 'Recording is off. What was recorded is kept.'); } catch (err) { failed(err); }
   render().catch(failed);
 });
 $('all').addEventListener('click', () => send('openDashboard', {}).then(() => window.close()).catch(failed));
-$('opts').addEventListener('click', () => browser.runtime.openOptionsPage());
-browser.tabs.onUpdated.addListener((id, info) => {
+$('opts').addEventListener('click', () => browser.runtime.openOptionsPage().then(() => window.close()).catch(failed));
+browser.tabs.onUpdated.addListener((id, info, now) => {
+  if (id === tab?.id && siteOf(now) !== origin) { startAgain(); return; }
   if (id === tab?.id && info.status === 'complete') { flash(''); render().catch(failed); setTimeout(() => glance().catch(failed), 800); }
 });
 browser.runtime.onMessage.addListener((m) => {
@@ -174,4 +189,4 @@ origin = await currentOrigin();
 render().catch(failed);
 renderMute().catch(failed);
 glance().catch(failed);
-if (origin) renderProtect($('protect'), { origin, tab, flash, failed }).catch(failed);
+if (origin) renderProtect($('protect'), { origin, tab, flash, failed, stillHere }).catch(failed);
