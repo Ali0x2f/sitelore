@@ -775,7 +775,8 @@ async function exportAs(kind) {
       showProgress(1, 1, `Exported ${ops} operations${sk.thirdParty ? `, left out ${sk.thirdParty} third-party endpoints` : ''}. Paths and schemas are inferred from traffic.`);
       return;
     }
-    showProgress(1, 1, `Saved to your downloads. Passwords, tokens and personal fields are masked${data.storageValuesMasked ? '' : ', but cookie and storage values are included (see Settings)'}.`);
+    const left = kind === 'json' && data.requests.length < (state.site?.requestCount || 0) && data.requests.length >= 5000 ? data.requests.length.toLocaleString() : '';
+    showProgress(1, 1, `Saved to your downloads. Passwords, tokens and personal fields are masked${data.storageValuesMasked ? '' : ', but cookie and storage values are included (see Settings)'}.${left ? ` It holds the newest ${left} requests, not all of them.` : ''}`);
   } catch (e) { showProgress(1, 1, '⚠ Export failed: ' + e.message); }
 }
 
@@ -823,7 +824,7 @@ $('importFile').onchange = async (e) => {
     let data;
     try { data = JSON.parse(await file.text()); } catch { throw new Error('this is not a JSON file'); }
     const known = state.sites.find((s) => s.origin === data?.site?.origin);
-    if (known && !confirm(`${known.origin} is already stored here. Replace it with the file’s content?`)) return;
+    if (known && !confirm(`${known.origin} is already stored here. Replace it with the file’s content?\nA file holds at most the newest 5,000 requests and 1,000 live messages, and no passwords or cookie values.`)) return;
     const { origin } = await send('importSite', { data });
     await loadSites();
     if (origin === state.origin) await refresh(); else routeTo(origin);
@@ -862,6 +863,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 browser.runtime.onMessage.addListener((m) => {
   if (m.type === 'progress' && m.origin === state.origin) showProgress(m.done, m.total, m.label);
   if ((m.type === 'kbUpdated' || m.type === 'historyUpdated') && m.origin === state.origin) refreshSoon();
+  // deleted in another window or tab; the one that asked for it is on its way to the start page already
+  if (m.type === 'siteWiped') setTimeout(async () => {
+    if (document.hidden) stale = true;
+    await loadSites().catch(() => {});
+    if (m.origin !== state.origin || state.sites.some((s) => s.origin === m.origin)) return;
+    await routeTo(null);
+    showProgress(1, 1, `${m.origin} was deleted in another window.`);
+  }, 500);
   if (m.type === 'kbUpdated' && !state.sites.some((s) => s.origin === m.origin)) loadSites().catch(() => {});
 });
 

@@ -1,6 +1,7 @@
 // IndexedDB knowledge base. Every store is scoped by `origin` (the top-level site).
 import { originOf } from '../lib/util.js';
 import { redactExport, authNames } from '../lib/redact.js';
+import { usableGraphql, usableRows, usableSite } from '../lib/importrows.js';
 
 const DB_NAME = 'sitelore';
 const DB_VERSION = 5;
@@ -35,8 +36,8 @@ export function openDB() {
         w.createIndex('endpointId', 'endpointId');
       }
       if (ev.oldVersion >= 1 && ev.oldVersion < 5) {
-        // v5: earlier versions could keep a login token where the kind of login belongs. Requests carry it too, but
-        // are only read for exports, which clean it themselves; there can be too many of them to go through here
+        // v5: earlier versions could keep a login token where the kind of login belongs. Requests carry it too: there
+        // can be too many of them to go through here, so cleanOldRequests does that while everything else goes on
         req.transaction.objectStore('endpoints').openCursor().onsuccess = (e) => {
           const cur = e.target.result;
           if (!cur) return;
@@ -107,6 +108,30 @@ export async function byIndex(store, index, value, limit) {
 export async function countByIndex(store, index, value) {
   const db = await openDB();
   return wrap(db.transaction(store).objectStore(store).index(index).count(value));
+}
+
+/** Remove the login tokens that versions before 0.6.0 kept with the requests, once, in small steps. */
+export async function cleanOldRequests(step = 1000) {
+  const db = await openDB();
+  if (await get('meta', 'requestsCleaned')) return 0;
+  let cleaned = 0;
+  let range = null;
+  for (;;) {
+    const tx = db.transaction('requests', 'readwrite');
+    const saved = done(tx);
+    const os = tx.objectStore('requests');
+    const rows = await wrap(os.getAll(range, step));
+    for (const r of rows) {
+      if (!r.auth?.length) continue;
+      const auth = authNames(r.auth);
+      if (JSON.stringify(auth) !== JSON.stringify(r.auth)) { os.put({ ...r, auth }); cleaned++; }
+    }
+    await saved;
+    if (rows.length < step) break;
+    range = IDBKeyRange.lowerBound(rows.at(-1).id, true);
+  }
+  await put('meta', { key: 'requestsCleaned', ts: Date.now() });
+  return cleaned;
 }
 
 /** Newest-first page of requests for a site. */
@@ -228,28 +253,31 @@ export async function importSite(data) {
   if (data?.format !== 'sitelore-kb') throw new Error('This is not a SiteLore export file');
   const origin = data.site?.origin;
   if (!origin || originOf(origin) !== origin) throw new Error('The file does not name a valid site');
-  // every row belongs to the imported site, whatever the file says
-  const rows = (list, key) => (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object' && (!key || typeof r[key] === 'string')).map((r) => ({ ...r, origin }));
-  const fresh = (list) => rows(list).map(({ id, ...r }) => r);
-  const site = { hosts: {}, tech: {}, assets: {}, categories: {}, cookies: [], securityHeaders: {}, usage: {}, requestCount: 0, firstSeen: Date.now(), lastSeen: Date.now(), ...data.site };
-  const incoming = {
-    sites: [site],
-    endpoints: rows(data.endpoints, 'id').map((e) => ({ hits: 0, statuses: {}, contentTypes: [], examples: [], sources: [], auth: [], reqHeaderNames: [], pages: [], ...e, auth: authNames(e.auth) })),
-    samples: fresh(data.samples),
-    pages: rows(data.pages, 'url'),
-    findings: rows(data.findings, 'id'),
-    requests: fresh(data.requests).sort((a, b) => a.ts - b.ts), // exported newest first; ids must grow with time
-    storage: rows(data.storage, 'id'),
-    history: fresh(data.history),
-    wsframes: fresh(data.wsframes),
-    meta: data.graphql?.key ? [{ ...data.graphql, key: `graphql:${origin}`, origin }] : [],
+  const rows = (store) => usableRows(store, data[store], origin);
+  const fresh = (store) => rows(store).map(({ id, ...r }) => r);
+  const clean = (r) => (r.auth ? { ...r, auth: authNames(r.auth) } : r);
+  const keyed = { endpoints: rows('endpoints').map(clean), pages: rows('pages'), findings: rows('findings'), storage: rows('storage') };
+  const lists = {
+    requests: fresh('requests').map(clean).sort((a, b) => a.ts - b.ts), // exported newest first; ids must grow with time
+    history: fresh('history'),
   };
   const db = await openDB();
   const tx = db.transaction(SITE_STORES, 'readwrite');
   const saved = done(tx);
   try {
     await wipeIn(tx, origin, { chats: false });
-    for (const [store, list] of Object.entries(incoming)) for (const row of list) tx.objectStore(store).put(row);
+    // what is still there belongs to another site: a file about one site never changes another
+    for (const [store, list] of Object.entries(keyed)) {
+      const os = tx.objectStore(store);
+      const taken = new Set((await Promise.all(list.map((r) => wrap(os.getKey(r[os.keyPath]))))).filter((k) => k !== undefined));
+      keyed[store] = list.filter((r) => !taken.has(r[os.keyPath]));
+      for (const row of keyed[store]) os.put(row);
+    }
+    const known = new Set(keyed.endpoints.map((e) => e.id));
+    for (const store of ['samples', 'wsframes']) lists[store] = fresh(store).filter((r) => known.has(r.endpointId));
+    for (const [store, list] of Object.entries(lists)) for (const row of list) tx.objectStore(store).put(row);
+    tx.objectStore('sites').put(usableSite(data.site));
+    if (data.graphql?.key) tx.objectStore('meta').put({ ...usableGraphql(data.graphql), key: `graphql:${origin}`, origin });
   } catch (e) { saved.catch(() => {}); try { tx.abort(); } catch { /* it already ended */ } throw e; }
   await saved;
   return origin;

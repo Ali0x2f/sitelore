@@ -321,7 +321,7 @@ test('an import that fails leaves the stored site untouched', async () => {
   const file = await kb.exportSite(origin);
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (...a) { if (this.name === 'history') throw new DOMException('full', 'QuotaExceededError'); return put.apply(this, a); };
-  try { await assert.rejects(kb.importSite({ ...file, requests: [], history: [{ ts: 1 }] }), /full/); } finally { IDBObjectStore.prototype.put = put; }
+  try { await assert.rejects(kb.importSite({ ...file, requests: [], history: [{ ts: 1, changes: [] }] }), /full/); } finally { IDBObjectStore.prototype.put = put; }
   assert.equal(await kb.countByIndex('requests', 'origin', origin), 1);
   assert.ok(await kb.get('sites', origin));
   await kb.importSite(file);
