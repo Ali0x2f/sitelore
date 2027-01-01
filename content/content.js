@@ -107,6 +107,20 @@
     return meta;
   }
 
+  /** What the security report cannot see in the traffic: rules in <meta> tags, integrity values, inline code. */
+  function collectSecurity() {
+    const scripts = [...document.scripts];
+    const metas = (sel) => [...document.querySelectorAll(sel)].map((m) => m.content || '').slice(0, 5);
+    const other = scripts.filter((s) => /^https?:/.test(s.src) && new URL(s.src).origin !== location.origin);
+    return {
+      csp: metas('meta[http-equiv="content-security-policy" i]').map((v) => v.slice(0, 16384)),
+      referrer: (metas('meta[name="referrer" i]').pop() || '').slice(0, 60),
+      integrity: other.filter((s) => s.integrity).map((s) => s.src).slice(0, 50),
+      noIntegrity: other.filter((s) => !s.integrity).map((s) => s.src).slice(0, 50),
+      inlineScripts: scripts.filter((s) => !s.src && (!s.type || /javascript|module|importmap/i.test(s.type)) && s.textContent.trim()).length,
+    };
+  }
+
   function collectHiddenElements() {
     // elements carrying data but not displayed: [hidden], display:none blocks with text, data-* attributes with URLs
     const out = [];
@@ -164,7 +178,7 @@
       page: {
         url: location.href, title: document.title, ts: Date.now(),
         scripts: safe(() => [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 200), []),
-        inlineScriptCount: safe(() => [...document.scripts].filter((s) => !s.src).length, 0),
+        inlineScriptCount: safe(() => [...document.scripts].filter((s) => !s.src).length, 0), security: safe(collectSecurity, null),
         meta: safe(collectMeta, {}), feeds: safe(collectFeeds, []), forms: safe(collectForms, []), comments: safe(collectComments, []),
         links, hiddenLinks: hidden, hiddenElements: hiddenEls.elements, dataUrls: hiddenEls.dataUrls,
         text: (document.body?.innerText || '').slice(0, 100000),

@@ -64,6 +64,7 @@ const SHOTS = [
   // layout checks, not used in the README: written only when named
   ['narrow', 'view=dashboard&open=more:risk', 390, 1000, true],
   ['requests', 'view=dashboard&tab=traffic/requests', 390, 900, true],
+  ['security-narrow', 'view=dashboard&tab=security', 390, 1000, true],
   ['drawer', 'view=dashboard&tab=traffic&click=.traffic .link:not([aria-expanded])', 1280, 900, true],
 ];
 // Chromium over the DevTools protocol: wait until the page sets document.title = 'READY', then capture.
@@ -79,12 +80,12 @@ async function cdp(wsUrl) {
 }
 async function shoot(name, query, w, h) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sitelore-shot-'));
-  const port = 9300 + Math.floor(Math.random() * 500);
   const proc = spawn(CHROME, ['--headless', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', `--user-data-dir=${profile}`,
-    `--remote-debugging-port=${port}`, `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore' });
+    '--remote-debugging-port=0', `--window-size=${w},${h}`, 'about:blank'], { stdio: 'ignore' });
   try {
     let target;
-    for (let i = 0; i < 50 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page'); } catch { /* not up yet */ } }
+    // Chromium picks a free port and writes it down, so several runs at once never share a browser
+    for (let i = 0; i < 50 && !target; i++) { await sleep(200); try { const port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page'); } catch { /* not up yet */ } }
     if (!target) throw new Error('Chromium did not start');
     const c = await cdp(target.webSocketDebuggerUrl);
     await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });

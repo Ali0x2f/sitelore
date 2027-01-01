@@ -844,7 +844,7 @@ window.addEventListener('popstate', () => { if (!location.hash && state.origin) 
 
 // ---------------------------------------------------------------- live updates
 // Views that redraw by themselves. The others hold things you are reading or typing: only the header follows.
-const LIVE = new Set(['summary', 'traffic/all', 'traffic/api', 'traffic/trackers', 'traffic/live', 'storage', 'changes']);
+const LIVE = new Set(['summary', 'traffic/all', 'traffic/api', 'traffic/trackers', 'traffic/live', 'storage', 'security', 'changes']);
 let refreshTimer = null;
 let stale = false;
 function refreshSoon() {

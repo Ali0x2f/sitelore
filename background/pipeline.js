@@ -6,6 +6,7 @@ import { templateUrl, graphqlOperation } from '../lib/template.js';
 import { infer, merge, schemaHash } from '../lib/schema.js';
 import { hash, safeUrl, tryParseJSON, tryParseNDJSON, truncate } from '../lib/util.js';
 import { redactUrl, scrubTyped } from '../lib/redact.js';
+import { noteSecurity } from '../lib/security.js';
 import { getSettings } from './settings.js';
 
 const STATIC = new Set(['image', 'font', 'media', 'style']);
@@ -170,6 +171,7 @@ export async function ingest(rec) {
       sec[k] = rec.resHeaders[k] ? truncate(rec.resHeaders[k], 200) : null;
     site.securityHeaders = sec;
   }
+  noteSecurity(site, rec, thirdParty);
   const u = safeUrl(rec.url);
   addTech(site, fingerprint({ headers: rec.resHeaders || {}, url: rec.url, path: u?.pathname, cookies: rec.setCookies || [] }), `${rec.method} ${truncate(redactUrl(rec.url), 80)}`);
   dirtySites.add(origin);

@@ -1,1 +1,16 @@
 /* Security */
+.security > p, .security .body p { max-width: 75ch; }
+.security .body p { margin: 0 0 8px; }
+.security .body pre { margin: 0 0 8px; }
+.security .url { overflow-wrap: anywhere; font-family: var(--mono); font-size: 12.5px; }
+.security .copy { max-height: none; } /* its own scroll position would be lost with every redraw */
+.security .steps { max-width: 75ch; padding-left: 20px; }
+.security .check { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; }
+.security > details { margin-top: 12px; }
+.security > details > summary { cursor: pointer; padding: 6px 0; }
+.security > details ul { max-width: 75ch; padding-left: 20px; }
+.security > details li { margin-bottom: 6px; }
+@media (max-width: 720px) {
+  .security .line { gap: 12px; }
+  .security .line > span:last-child { flex: 0 1 auto; text-align: right; }
+}
