@@ -52,6 +52,8 @@ test('a site is not another company to itself', () => {
   assert.equal(judge({ url: 'https://connect.facebook.net/en_US/fbevents.js' }, 'www.facebook.com'), null);
   assert.equal(judge({ url: 'https://github.githubassets.com/x.js' }, 'github.com'), null);
   assert.ok(sameOwner('youtube.com', 'google.com') && sameOwner('instagram.com', 'facebook.net'));
+  assert.ok(!sameOwner('smart.com', 'smartlook.com') && !sameOwner('cloud.com', 'cloudflareinsights.com') && sameOwner('cloudflare.com', 'cloudflareinsights.com') && sameOwner('github.com', 'githubassets.com') && sameOwner('amazon.com', 'amazon-adsystem.com'));
+  for (const h of ['browser-intake-datadoghq.com', 'rum.browser-intake-us3-datadoghq.com', 'browser-intake-datadoghq.eu']) assert.equal(judge({ url: `https://${h}/api`, type: 'xmlhttprequest' }, 'www.shop.example').block, false, h);
   assert.ok(!sameOwner('live.tv', 'clarity.ms') && !sameOwner('hot.com', 'hotjar.com') && !sameOwner('go.com', 'google.com'));
 });
 
@@ -101,8 +103,10 @@ test('the tally separates told, blocked and stopped by others, in any order', ()
   assert.deepEqual(r.companies.map((c) => [c.name, c.tracker, c.requests, c.blocked]), [['GA', true, 1, 1], ['constructor', false, 1, 0]]);
   assert.deepEqual([r.trackers, r.blocked, r.stopped], [1, 1, 1]);
   assert.deepEqual(pageReport(null), { companies: [], trackers: 0, blocked: 0, stopped: 0 });
-  for (let i = 0; i < 400; i++) tally(page, { name: `c${i}`, purpose: '', tracker: true }, 'sent');
+  for (let i = 0; i < 400; i++) tally(page, { name: `c${i}`, purpose: '', tracker: false }, 'sent');
   assert.equal(page.companies.size, 150);
+  for (let i = 0; i < 400; i++) tally(page, { name: `t${i}`, purpose: '', tracker: true }, 'sent');
+  assert.equal(page.companies.size, 300, 'trackers still fit, but not without end');
 });
 
 test('pages are found by address, then by site', () => {
@@ -238,7 +242,7 @@ test('frames belong to the page in the address bar', async () => {
   assert.equal(await go(GA, { frameId: 5, documentUrl: 'https://ads.example.net/f', frameAncestors: [{ url: `${SHOP}/` }] }), true);
 });
 
-test('switching off for one site: exception while blocking is on everywhere, and the listener goes when nothing needs it', async () => {
+test('switching off for one site: exception while blocking is on everywhere, and the listener always stays', async () => {
   await go(`${SHOP}/`, { type: 'main_frame' });
   await setBlocking({ origin: SHOP, on: false, tabId: 1 });
   assert.deepEqual(store.settings.blockExcept, [SHOP]);
@@ -247,7 +251,9 @@ test('switching off for one site: exception while blocking is on everywhere, and
   assert.deepEqual([r.on, r.scope, r.everywhere, r.trackers, r.blocked, r.reload], [false, 'off', true, 1, 0, true]);
   assert.ok(wr.onBeforeRequest.fns.some((f) => f.extra?.includes('blocking')));
   await set({ blockAll: false });
-  assert.ok(!wr.onBeforeRequest.fns.some((f) => f.extra?.includes('blocking')));
+  // Firefox forgets a listener that is removed, and would then let requests through at the next browser start
+  assert.ok(wr.onBeforeRequest.fns.some((f) => f.extra?.includes('blocking')));
+  assert.equal(await go(GA), false);
   await setBlocking({ origin: SHOP, on: true, tabId: 1 });
   assert.deepEqual([store.settings.blockSites, store.settings.blockExcept], [[SHOP], []]);
   assert.ok(wr.onBeforeRequest.fns.some((f) => f.extra?.includes('blocking')));
@@ -332,4 +338,17 @@ test('no open tab and protected pages are said, not hidden; other addresses are 
   assert.match((await clearSiteData({ origin: 'https://www.shop.example', tabId: 1 })).message, /only be deleted while the site is open/);
   await assert.rejects(clearSiteData({ origin: 'about:blank' }), /Only websites/);
   await assert.rejects(siteDataCount({}), /Only websites/);
+});
+
+test('a blocked image that Firefox asks for twice is one request, and a tracker after 150 companies is still named', async () => {
+  const shop = 'https://twice.example';
+  await setBlocking({ origin: shop, on: true });
+  await go(`${shop}/`, { type: 'main_frame', tabId: 21 });
+  for (const n of [1, 2, 1, 2]) assert.equal(await go(`https://www.clarity.ms/i${n}.gif`, { type: 'image', page: `${shop}/`, tabId: 21 }), true);
+  assert.equal((await getProtection({ tabId: 21, origin: shop })).blocked, 2);
+  await setBlocking({ origin: shop, on: false });
+  await go(`${shop}/`, { type: 'main_frame', tabId: 21 });
+  for (let i = 0; i < 160; i++) await go(`https://img.host${i}.example/a.png`, { type: 'image', page: `${shop}/`, tabId: 21 });
+  await go('https://static.hotjar.com/h.js', { page: `${shop}/`, tabId: 21 });
+  assert.equal((await getProtection({ tabId: 21, origin: shop })).trackers, 1);
 });

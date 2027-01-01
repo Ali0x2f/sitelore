@@ -54,7 +54,8 @@ async function runFullCheck(origin) {
   pipeline.markSiteDirty(origin);
   await pipeline.flush();
   const findings = await kb.countByIndex('findings', 'origin', origin);
-  const message = `Check done: ${findings} finding${findings === 1 ? '' : 's'}${failed.length ? `. Could not check: ${failed.join(', ')}` : ''}`;
+  // no number: the popup and the Summary count what matters, and a second count beside theirs only raises questions
+  const message = `Check done${failed.length ? `. Could not check: ${failed.join(', ')}` : ''}`;
   browser.runtime.sendMessage({ type: 'progress', origin, done: 1, total: 1, label: message }).catch(() => {});
   return { findings, failed, message };
 }
@@ -203,12 +204,13 @@ pipeline.onUpdate((origin) => {
 });
 
 async function updateBadge() {
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  const origin = tab?.url ? originOf(tab.url) : null;
-  const l = origin && pipeline.live.get(origin);
-  const on = origin && !tab.incognito && (await isEnabled(origin));
   browser.browserAction.setBadgeBackgroundColor({ color: '#5c5c5c' });
-  browser.browserAction.setBadgeText({ text: on ? String(l?.endpoints ?? '') || '●' : '' });
+  for (const tab of await browser.tabs.query({ active: true })) { // one in each window
+    const origin = tab.url ? originOf(tab.url) : null;
+    const l = origin && pipeline.live.get(origin);
+    const on = origin && !tab.incognito && (await isEnabled(origin));
+    browser.browserAction.setBadgeText({ windowId: tab.windowId, text: on ? String(l?.endpoints ?? '') || '●' : '' }).catch(() => {}); // the window may be closed by now
+  }
 }
 browser.tabs.onActivated.addListener(updateBadge);
 browser.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status === 'complete') updateBadge(); });

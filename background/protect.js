@@ -10,7 +10,7 @@ const ALL = { urls: ['<all_urls>'] };
 const MAX_TABS = 500;          // tabs are dropped when they close; this is for events that arrive after that
 const PAGES_PER_TAB = 4;       // Back shows an earlier page without loading it, and a download leaves the old page in place
 const MAX_BLOCKED_IDS = 1000;
-const MAX_SCRIPTS = 300;       // per page
+const MAX_FILES = 300;         // per page
 // the request never reached the other company: cancelled by an add-on, stopped by Firefox, or no such host (DNS filters)
 const NEVER_SENT = /^NS_ERROR_(ABORT|\w*(TRACKING|FINGERPRINTING|CRYPTOMINING)_URI|BLOCKED_BY_POLICY|UNKNOWN_HOST|UNKNOWN_PROXY_HOST|CONNECTION_REFUSED|OFFLINE)$/;
 
@@ -49,16 +49,17 @@ function count(d) {
 }
 
 function decide(d) {
-  if (d.tabId < 0 || d.type === 'main_frame') return {};
+  if (!blockingAnywhere(rules) || d.tabId < 0 || d.type === 'main_frame') return {};
   const page = pageOf(d);
   if (!page || !blockingOn(rules, page.origin)) return {};
   const verdict = judge(d, page.host);
   if (!verdict?.block) return {};
   blockedIds.add(d.requestId);
   if (blockedIds.size > MAX_BLOCKED_IDS) blockedIds.delete(blockedIds.keys().next().value);
-  // Firefox asks twice for a blocked script: when it looks ahead, and when it gets to it. That is one request to a reader.
-  const again = d.type === 'script' && page.scripts.has(d.url);
-  if (d.type === 'script' && page.scripts.size < MAX_SCRIPTS) page.scripts.add(d.url);
+  // Firefox asks twice for a blocked script or image: when it looks ahead, and when it gets to it. That is one request to a reader.
+  const file = d.type === 'script' || d.type === 'image' || d.type === 'imageset';
+  const again = file && page.stoppedFiles.has(d.url);
+  if (file && page.stoppedFiles.size < MAX_FILES) page.stoppedFiles.add(d.url);
   tally(page, verdict, again ? 'repeated' : 'blocked');
   return { cancel: true };
 }
@@ -78,27 +79,18 @@ export const wasBlocked = (requestId) => blockedIds.has(requestId);
 /** Would a request to this address be stopped on this site? For reports by the page itself, which has no request id. */
 export const blocks = (origin, url) => blockingOn(rules, origin) && !!judge({ url }, safeUrl(origin)?.hostname)?.block;
 
-// Firefox waits for a blocking listener on every request, so it is only there while blocking applies somewhere.
-let blocking = false;
-function listen(on) {
-  if (on === blocking) return;
-  blocking = on;
-  if (on) browser.webRequest.onBeforeRequest.addListener(block, ALL, ['blocking']);
-  else browser.webRequest.onBeforeRequest.removeListener(block);
-}
-
 async function sync() {
   try { rules = await getSettings(); } catch (e) { console.error('[sitelore] protect', e); rules ||= {}; } // never hold requests back for good
   for (const pages of tabs.values()) for (const p of pages) p.on ??= blockingOn(rules, p.origin);
-  listen(blockingAnywhere(rules));
 }
 
 export function start() {
   browser.webRequest.onBeforeRequest.addListener(count, ALL);
   browser.webRequest.onErrorOccurred.addListener(failed, ALL);
-  // registered before the settings are read: Firefox holds back the first requests of a browser start only
-  // for listeners that are added right away
-  listen(true);
+  // Always registered, also while nothing is blocked. Firefox holds back the first requests of a browser start only
+  // for listeners that were added at the start before, so one that came and went with the setting would let the
+  // trackers of restored tabs through once. It costs no measurable time: 240 requests took 263 ms with, 269 ms without.
+  browser.webRequest.onBeforeRequest.addListener(block, ALL, ['blocking']);
   ready = sync();
   browser.tabs.onRemoved.addListener((tabId) => tabs.delete(tabId));
   browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) sync(); });

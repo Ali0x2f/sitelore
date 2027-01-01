@@ -47,18 +47,62 @@ async function load() {
   fill($('synthProvider'), ...opts(settings.llm.synthProvider, ['', 'No, use the same one']));
   for (const [k, v] of Object.entries(providers)) rows[k] = providerRow(k, v, settings.llm.providers[k] || {});
   showProviders();
-  $('maxTokensPerRun').value = settings.llm.maxTokensPerRun;
-  $('batchTokens').value = settings.llm.batchTokens;
-  for (const k of CHECKS) $(k).checked = !!settings[k];
-  for (const k of SELECTS) $(k).value = settings[k];
-  showMuted(settings.vulnMuted);
-  showBlocked();
-  $('techDbUrl').value = settings.techDbUrl || '';
-  $('bodyCapKB').value = Math.round(settings.bodyCapBytes / 1024);
-  $('probeDelayMs').value = settings.probeDelayMs;
-  showSites(settings.enabledSites);
+  show(Object.keys(FIELDS));
+  showLists();
   techStatus();
 }
+
+// ---- every field, with how to read it from the settings, show it, and read it from the page
+const TECH_DB = 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src';
+const number = (id, min, max, fallback, unit = 1) => ({
+  from: (s) => Math.round((id === 'bodyCapKB' ? s.bodyCapBytes : s[id] ?? s.llm[id]) / unit),
+  set: (v) => { $(id).value = v; },
+  get: () => Math.min(max, Math.max(min, Math.round(Number($(id).value)) || fallback)),
+});
+const FIELDS = {
+  ...Object.fromEntries(CHECKS.map((k) => [k, { from: (s) => !!s[k], set: (v) => { $(k).checked = v; }, get: () => $(k).checked }])),
+  ...Object.fromEntries(SELECTS.map((k) => [k, { from: (s) => String(s[k]), set: (v) => { $(k).value = v; }, get: () => $(k).value }])),
+  techDbUrl: { from: (s) => s.techDbUrl || TECH_DB, set: (v) => { $('techDbUrl').value = v; }, get: () => $('techDbUrl').value.trim() || TECH_DB },
+  bodyCapKB: number('bodyCapKB', 16, 20480, 2048, 1024),
+  probeDelayMs: number('probeDelayMs', 200, 60000, 800),
+  maxTokensPerRun: number('maxTokensPerRun', 1000, 10000000, 60000),
+  batchTokens: number('batchTokens', 500, 200000, 3500),
+  bulkProvider: { from: (s) => s.llm.bulkProvider, set: (v) => { $('bulkProvider').value = v; }, get: () => $('bulkProvider').value },
+  synthProvider: { from: (s) => s.llm.synthProvider, set: (v) => { $('synthProvider').value = v; }, get: () => $('synthProvider').value },
+};
+const shown = {}; // what the page showed before you changed it
+
+function show(keys) { for (const k of keys) { shown[k] = FIELDS[k].from(settings); FIELDS[k].set(shown[k]); } }
+function showLists() { showMuted(settings.vulnMuted); showBlocked(); showSites(settings.enabledSites); }
+
+/** Only what you changed here. The popup, the welcome page or a second Settings tab may have saved something else. */
+function changes() {
+  const patch = {};
+  const llm = {};
+  for (const [k, field] of Object.entries(FIELDS)) {
+    const v = field.get();
+    if (v === shown[k]) continue;
+    if (k === 'bodyCapKB') patch.bodyCapBytes = v * 1024;
+    else if (k === 'vulnRecheck') patch.vulnRecheck = Number(v);
+    else if (Object.hasOwn(settings.llm, k)) llm[k] = v;
+    else patch[k] = v;
+  }
+  const forms = Object.entries(rows).map(([k, row]) => [k, readRow(row)]).filter(([k, v]) => Object.entries(v).some(([f, x]) => x !== (settings.llm.providers[k]?.[f] ?? '')));
+  if (forms.length) llm.providers = Object.fromEntries(forms);
+  return Object.keys(llm).length ? { ...patch, llm } : patch;
+}
+
+// saved somewhere else while this page is open: show it, except where you are in the middle of changing it
+browser.storage.onChanged.addListener(async (c, area) => {
+  if (area !== 'local' || !c.settings || !settings) return;
+  const untouched = Object.keys(FIELDS).filter((k) => FIELDS[k].get() === shown[k]);
+  settings = await send('getSettings');
+  show(untouched);
+  showProviders();
+  const box = ['blockBox', 'mutedBox', 'sitesBox'].find((id) => $(id).contains(document.activeElement));
+  showLists();
+  if (box) focusIn(box);
+});
 
 /** Only the providers in use are shown. */
 function showProviders() {
@@ -73,8 +117,11 @@ $('synthProvider').addEventListener('change', showProviders);
 
 function showSites(list) {
   fill($('sitesBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
-    h('button', { class: 'link', 'aria-label': `Stop recording ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); } }, 'Stop recording'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
+    h('button', { class: 'link', 'aria-label': `Stop recording ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); focusIn('sitesBox'); } }, 'Stop recording'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
 }
+
+/** The button that was pressed is gone after a list is drawn again: go on with the next one. */
+function focusIn(id) { const el = $(id).querySelector('button') || $(id); if (el === $(id)) el.tabIndex = -1; el.focus(); }
 
 /** The exceptions to the switch above it: allowed sites while it is on, blocked ones while it is off. */
 function showBlocked() {
@@ -84,15 +131,17 @@ function showBlocked() {
   fill($('blockBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
     h('button', { class: 'link', 'aria-label': `Remove ${o}`, onclick: async () => {
       const key = all ? 'blockExcept' : 'blockSites';
-      settings = await send('saveSettings', { patch: { [key]: settings[key].filter((x) => x !== o) } });
+      const now = await send('getSettings'); // the list may have grown since this page was opened
+      settings = await send('saveSettings', { patch: { [key]: now[key].filter((x) => x !== o) } });
       showBlocked();
+      focusIn('blockBox');
     } }, 'Remove'))) : [h('span', { class: 'muted' }, all ? 'None.' : 'None yet. Use the switch in the toolbar popup.')]));
 }
 $('blockAll').addEventListener('change', showBlocked);
 
 function showMuted(list) {
   fill($('mutedBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
-    h('button', { class: 'link', 'aria-label': `Turn alerts on for ${o}`, onclick: async () => { await send('muteVulns', { origin: o, on: false }); showMuted((await send('getSettings')).vulnMuted); } }, 'Unmute'))) : [h('span', { class: 'muted' }, 'None. Mute a site from the toolbar popup.')]));
+    h('button', { class: 'link', 'aria-label': `Turn alerts on for ${o}`, onclick: async () => { await send('muteVulns', { origin: o, on: false }); showMuted((await send('getSettings')).vulnMuted); focusIn('mutedBox'); } }, 'Unmute'))) : [h('span', { class: 'muted' }, 'None. Mute a site from the toolbar popup.')]));
 }
 
 // ---- unsaved changes are visible, and leaving asks first
@@ -108,23 +157,12 @@ $('save').onclick = async () => {
     try { consent = await browser.permissions.request({ data_collection: ['websiteContent'] }); } catch { consent = true; }
     if (!consent) { $('bulkProvider').value = 'none'; showProviders(); }
   }
-  const num = (id, min, fallback) => Math.max(min, Number($(id).value) || fallback);
+  const address = FIELDS.techDbUrl.get();
+  if (!/^https?:\/\/[^\s/]+/.test(address) || !URL.canParse(address)) { $('saved').textContent = '⚠ Not saved: the address of the technology rules is not a web address.'; $('techDbUrl').focus(); return; }
   try {
-    await send('saveSettings', { patch: {
-      ...Object.fromEntries(CHECKS.map((k) => [k, $(k).checked])),
-      ...Object.fromEntries(SELECTS.map((k) => [k, $(k).value])),
-      vulnRecheck: Number($('vulnRecheck').value),
-      techDbUrl: $('techDbUrl').value.trim() || 'https://raw.githubusercontent.com/enthec/webappanalyzer/main/src',
-      bodyCapBytes: num('bodyCapKB', 16, 2048) * 1024,
-      probeDelayMs: num('probeDelayMs', 200, 800),
-      llm: {
-        bulkProvider: $('bulkProvider').value,
-        synthProvider: $('synthProvider').value,
-        maxTokensPerRun: num('maxTokensPerRun', 1000, 60000),
-        batchTokens: num('batchTokens', 500, 3500),
-        providers: Object.fromEntries(Object.entries(rows).map(([k, row]) => [k, readRow(row)])),
-      },
-    } });
+    settings = await send('saveSettings', { patch: changes() });
+    show(Object.keys(FIELDS)); // a number outside its limits was moved to the nearest allowed one
+    showProviders();
     setDirty(false);
     $('saved').textContent = consent ? 'Saved' : 'Saved. AI stays off because sharing website content was declined.';
   } catch (e) { $('saved').textContent = '⚠ Not saved: ' + e.message; }

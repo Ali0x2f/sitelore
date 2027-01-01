@@ -16,9 +16,9 @@ function headline(r, trackers) {
 const row = (c, on) => h('li', {}, h('span', {}, c.name, c.purpose ? h('span', { class: 'muted' }, ` ${c.purpose}`) : null),
   h('span', { class: 'muted' }, !on && !c.blocked ? `${c.requests} ${c.requests === 1 ? 'request' : 'requests'}` : c.tracking ? 'not blocked' : c.blocked ? 'blocked' : ''));
 
-/** Draws into `el`. `ctx` is { origin, tab, flash(text), failed(error) }. Works on any page, recorded or not. */
+/** Draws into `el`. `ctx` is { origin, tab, flash(text), failed(error), stillHere() }. Works on any page, recorded or not. */
 export async function renderProtect(el, ctx) {
-  const { origin, tab, failed } = ctx;
+  const { origin, tab, failed, stillHere = async () => true } = ctx;
   const where = { origin, tabId: tab.id };
   const title = h('h2', {});
   const summary = h('summary', {});
@@ -70,6 +70,7 @@ export async function renderProtect(el, ctx) {
 
   box.addEventListener('change', async () => {
     const on = box.checked;
+    if (!(await stillHere())) return;
     try { await send('setBlocking', { ...where, on }); } catch (e) { box.checked = !on; failed(e); }
     last = '';
     update().catch(failed);
@@ -79,11 +80,17 @@ export async function renderProtect(el, ctx) {
   const link = () => h('button', { class: 'link', id: 'clearData', onclick: () => ask().catch((e) => { offer(); failed(e); }) }, 'Delete what this site stored');
   const offer = (...before) => fill(data, ...before, link());
   async function ask() {
+    if (!(await stillHere())) return;
     data.querySelector('button').disabled = true;
     const n = await send('siteDataCount', where);
-    if (!n.text) { offer(h('p', { role: 'status' }, n.kept ? 'No cookies or saved items here.' : 'This site has stored nothing here.')); return; }
+    if (!n.text) {
+      offer(h('p', { role: 'status' }, n.kept ? `No cookies or saved items here. The site keeps ${n.kept === 1 ? 'a database or cache' : `${n.kept} databases or caches`}, which SiteLore does not delete.` : 'This site has stored nothing here.'));
+      data.querySelector('button').focus();
+      return;
+    }
     const no = h('button', { onclick: () => { offer(); data.querySelector('button').focus(); } }, 'Cancel');
     const yes = h('button', { id: 'clearYes', class: 'danger', onclick: async () => {
+      if (!(await stillHere())) return;
       yes.disabled = no.disabled = true;
       try {
         const { message } = await send('clearSiteData', where);
