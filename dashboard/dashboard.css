@@ -153,4 +153,4 @@ pre { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px
 
 .vulns { margin: 0; padding: 0; list-style: none; }
 .vulns li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-@media (max-width: 640px) { nav { gap: 0 14px; } #findBtn kbd { display: none; } }
+@media (max-width: 640px) { nav { gap: 0 14px; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none; } #findBtn kbd { display: none; } }
