@@ -11,6 +11,8 @@ const chains = new Map();    // requestId -> redirects so far (every hop reuses 
 const tabTop = new Map();    // tabId -> top-level document URL (fallback only)
 const loads = new Map();     // tabId -> { next, now, before }: page loads, each { requestId, id, url }
 let lastLoad = 0;
+const handed = new Map();    // "GET address" -> records given to the page's service worker, oldest first
+const WORKER_WAIT = 3000;
 const REQ_BODY_CAP = 64 * 1024;
 const NOTABLE_RES_HEADERS = new Set([
   'server', 'x-powered-by', 'x-generator', 'x-aspnet-version', 'x-runtime', 'via',
@@ -98,7 +100,7 @@ function finish(rec) {
 }
 
 function charsetOf(ct) {
-  const m = /charset=([\w-]+)/i.exec(ct || '');
+  const m = /charset=["']?([\w-]+)/i.exec(ct || '');
   return m ? m[1] : 'utf-8';
 }
 
@@ -129,12 +131,43 @@ function attachFilter(rec, capBytes) {
   filter.onerror = () => { rec.bodyError = filter.error; rec.bodyDone = true; finish(rec); };
 }
 
+/** Firefox hands a request to the service worker of the page as a "redirect" to the same address, without a
+ *  status. What follows, if the worker asks the network, is the real request. If nothing follows, the worker
+ *  answered itself, and its answer cannot be seen from here. */
+function handOver(rec) {
+  const key = `${rec.method} ${rec.url}`;
+  const entry = { rec, key, timer: setTimeout(() => {
+    dropHanded(key, entry);
+    if (pending.get(rec.requestId) !== rec) return;
+    rec.completed = true;
+    finish(rec);
+  }, WORKER_WAIT) };
+  handed.set(key, [...(handed.get(key) || []), entry]);
+}
+function dropHanded(key, entry) {
+  const list = (handed.get(key) || []).filter((x) => x !== entry);
+  if (list.length) handed.set(key, list); else handed.delete(key);
+}
+/** The network is asked after all: the record of the hand-over is not a request of its own. Returns it. */
+function takeBack(d) {
+  const key = `${d.method} ${d.url}`;
+  const entry = (handed.get(key) || [])[0];
+  if (!entry) return undefined;
+  clearTimeout(entry.timer);
+  dropHanded(key, entry);
+  if (pending.get(entry.rec.requestId) === entry.rec) pending.delete(entry.rec.requestId);
+  return entry.rec;
+}
+
 // The blocking listener makes Firefox wait for SiteLore on every response, so all of them are only
 // registered while at least one site is being captured.
 const LISTENERS = {
   onBeforeRequest: [(d) => {
-    if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
     if (d.incognito) return; // private windows are never recorded
+    const given = takeBack(d);
+    // a worker that passes a request on asks without a tab: this is still the request of the page
+    if (given && d.tabId < 0) { given.requestId = d.requestId; pending.set(d.requestId, given); return; }
+    if (d.tabId < 0) return; // extension/background traffic (our own LLM calls) is never captured
     if (d.type === 'main_frame') tabTop.set(d.tabId, d.url);
     const load = loadOf(d);
     const topUrl = topUrlOf(d, tabTop.get(d.tabId));
@@ -213,6 +246,11 @@ const LISTENERS = {
   onBeforeRedirect: [(d) => {
     const rec = pending.get(d.requestId);
     if (!rec) return;
+    if (!d.statusCode && d.redirectUrl === d.url) {
+      if (rec.redirects.length) chains.set(d.requestId, rec.redirects.slice(-20));
+      handOver(rec);
+      return;
+    }
     // this hop is finished: record it, and hand the chain to the next hop (same request id)
     rec.redirects.push({ from: d.url, to: d.redirectUrl, status: d.statusCode });
     chains.set(d.requestId, rec.redirects.slice(-20));
@@ -261,7 +299,7 @@ function listen(on) {
     if (on) event.addListener(fn, { urls: ['<all_urls>'] }, ...(extra ? [extra] : []));
     else event.removeListener(fn);
   }
-  if (!on) { pending.clear(); chains.clear(); loads.clear(); } // their remaining events will not arrive
+  if (!on) { pending.clear(); chains.clear(); loads.clear(); for (const e of [...handed.values()].flat()) clearTimeout(e.timer); handed.clear(); } // their remaining events will not arrive
 }
 
 /** Apply the current settings now. Callers that reload a page next must not depend on the storage event. */

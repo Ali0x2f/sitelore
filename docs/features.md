@@ -45,6 +45,11 @@ Fourteen checks on what the browser saw: encryption, HSTS, content security poli
 - **HAR export** for the network tools of browsers and other analysers. Bodies that were kept are included with secrets masked; cookies and request headers are left out.
 - **Quick search** with `Ctrl+K` or `/` (`Cmd+K` on a Mac) finds sections, sites, addresses, technologies, findings, pages, cookies and settings. `?` lists all shortcuts.
 
+## What recording cannot do
+
+- **A download that breaks off looks complete to the page.** To read text and JSON answers, SiteLore passes them through a Firefox filter. If the connection is lost halfway, Firefox does not tell the page, so its script gets the first part without an error. This only concerns recorded sites; the request list shows the failure.
+- **Answers a service worker gives by itself cannot be seen.** The request is listed without a status. What the worker asks the network for is recorded as usual.
+
 ## Technology detection (open source)
 
 SiteLore identifies the technologies a site uses (CMS, JavaScript frameworks, web servers, CDNs, analytics, tag managers, payment providers, A/B testing tools and more, with versions when they can be read) using the **[webappanalyzer](https://github.com/enthec/webappanalyzer)** fingerprint rules: an open-source (**GPL-3.0**), community-maintained fork of the rules Wappalyzer published before it went closed-source.
