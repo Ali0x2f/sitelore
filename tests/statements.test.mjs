@@ -8,6 +8,7 @@ import { siteCompanies, compareSites } from '../lib/overview.js';
 import { buildSnapshot, diffSnapshots } from '../lib/history.js';
 import { noteSecurity } from '../lib/security.js';
 import { newPage, tally, pageReport, sameOwner } from '../lib/protect.js';
+import { usableSite } from '../lib/importrows.js';
 import * as kb from '../background/kb.js';
 globalThis.browser = { storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } }, runtime: { sendMessage: async () => {}, getURL: (p) => p } };
 const pipeline = await import('../background/pipeline.js');
@@ -88,4 +89,12 @@ test('one owner is one company, and no company to itself', () => {
   assert.deepEqual(names('https://bitbucket.org', 'a.atl-paas.net', 'www.atlassian.com'), []);
   assert.deepEqual(names('https://www.nuget.org', 'x.azure.com', 'www.microsoft.com', 'c.office.net'), []);
   assert.ok(sameOwner('bitbucket.org', 'atl-paas.net') && sameOwner('nuget.org', 'azure.com'));
+});
+
+test('a site comes back from its own export as it was, and a damaged count does not break the page', async () => {
+  const site = JSON.parse(JSON.stringify({ ...(await pipeline.getSite(O)), storageStats: { web: true, cookies: 2, local: 0 }, pageError: { status: 500, ts: 1 } }));
+  const back = usableSite(site);
+  for (const k of ['hosts', 'assets', 'storageStats', 'pageError', 'tech']) assert.deepEqual(back[k], site[k], k);
+  site.hosts['pics.example.net'].count = null;
+  assert.deepEqual(usableSite(site).hosts, {});
 });
