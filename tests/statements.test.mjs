@@ -8,7 +8,7 @@ import { siteCompanies, compareSites } from '../lib/overview.js';
 import { buildSnapshot, diffSnapshots } from '../lib/history.js';
 import { noteSecurity } from '../lib/security.js';
 import { newPage, tally, pageReport, sameOwner } from '../lib/protect.js';
-import { usableSite } from '../lib/importrows.js';
+import { usableRows, usableSite } from '../lib/importrows.js';
 import * as kb from '../background/kb.js';
 globalThis.browser = { storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } }, runtime: { sendMessage: async () => {}, getURL: (p) => p } };
 const pipeline = await import('../background/pipeline.js');
@@ -97,4 +97,6 @@ test('a site comes back from its own export as it was, and a damaged count does 
   for (const k of ['hosts', 'assets', 'storageStats', 'pageError', 'tech']) assert.deepEqual(back[k], site[k], k);
   site.hosts['pics.example.net'].count = null;
   assert.deepEqual(usableSite(site).hosts, {});
+  const ep = (statuses) => usableRows('endpoints', [{ id: '1', method: 'GET', template: '/', statuses }], O)[0].statuses;
+  assert.deepEqual([ep({ 200: 3 }), ep({ 404: {} })], [{ 200: 3 }, {}]);
 });
