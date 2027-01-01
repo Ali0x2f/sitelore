@@ -390,3 +390,26 @@ test('requests carry the page load they belong to and what the speed section nee
   assert.deepEqual([row.start, row.load, row.wait, row.encoding, row.cacheControl, row.expiresIn, row.validator], [Math.round(t + 720), second, 5, 'none', '', 0, 'etag']);
   assert.ok(!('start' in bare) && !('wait' in bare) && !('encoding' in bare));
 });
+
+test('a request that goes through the service worker of the page is recorded once, with its real answer', async () => {
+  const origin = 'https://worker.example';
+  const rows = [];
+  capture.startCapture({ onRecord: (r) => { if (r.origin === origin) rows.push([r.url.slice(origin.length), r.status, r.contentLength, !!r.isHop, r.redirects.length]); } });
+  await saveSettings({ enabledSites: [origin] });
+  await capture.syncCapture();
+  const timer = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => timer(fn, ms === 3000 ? 5 : ms, ...a); // do not wait for a worker that answers itself
+  const base = (id, path, o = {}) => ({ requestId: id, tabId: 7, url: origin + path, method: 'GET', type: 'xmlhttprequest', documentUrl: origin + '/', originUrl: origin + '/', timeStamp: now(), frameId: 0, ...o });
+  const start = (d) => { wr.onBeforeRequest.fire(d); return d; };
+  const toWorker = (d) => wr.onBeforeRedirect.fire({ ...d, statusCode: 0, redirectUrl: d.url });
+  const answer = (d) => { wr.onSendHeaders.fire({ ...d, requestHeaders: [] }); wr.onHeadersReceived.fire({ ...d, statusCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'image/png' }, { name: 'Content-Length', value: '5' }] }); wr.onCompleted.fire({ ...d, statusCode: 200, fromCache: false }); };
+  try {
+    toWorker(start(base('w1', '/not-handled')));
+    answer(start(base('w1', '/not-handled'))); // the worker had no use for it: the same id goes on
+    toWorker(start(base('w2', '/passed-on')));
+    answer(start(base('w3', '/passed-on', { tabId: -1 }))); // the worker asks itself, without a tab
+    toWorker(start(base('w4', '/answered')));
+    await new Promise((r) => timer(r, 60));
+  } finally { globalThis.setTimeout = timer; }
+  assert.deepEqual(rows, [['/not-handled', 200, 5, false, 0], ['/passed-on', 200, 5, false, 0], ['/answered', undefined, undefined, false, 0]]);
+});

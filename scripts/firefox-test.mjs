@@ -33,6 +33,8 @@ fs.writeFileSync(path.join(profile, 'user.js'), [
   // names that lead to the local server instead of the internet, and an entry for Firefox's own tracker list
   ['network.dns.localDomains', Object.values(TRACKED).join(',')], ['urlclassifier.trackingAnnotationTable.testEntries', TRACKED.listed],
 ].map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
+// Firefox 140 cannot allow private windows over BiDi; it takes the permission over from this file
+fs.writeFileSync(path.join(profile, 'extension-preferences.json'), JSON.stringify({ 'sitelore@ali0x2f': { permissions: ['internal:privateBrowsingAllowed'], origins: [], data_collection: [] } }));
 const port = 9500 + Math.floor(Math.random() * 400);
 const ff = spawn(FIREFOX, [...(process.env.HEADED ? [] : ['--headless']), '--no-remote', '--profile', profile, '--remote-debugging-port', String(port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } }); // lets BiDi script extension pages
 let ffLog = '';
@@ -128,6 +130,13 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   ok('WebSocket: page gets every message', onT.onmessage === 10 && onT.listener === 10 && onT.binary === 4 && onT.received.filter((x) => x === 'tick').length === 8, JSON.stringify({ onmessage: onT.onmessage, listener: onT.listener, binary: onT.binary }));
   ok('WebSocket: removeEventListener still removes', onT.removed === 0, `removed listener called ${onT.removed}×`);
   ok('WebSocket: ws.onmessage reads back the page function', onT.onmessageSame === true);
+  const watched = await evaluate(site, `(async () => { const out = {}; const at = location.href; const c = document.createElement('canvas'); c.width = c.height = 20; const x = c.getContext('2d');
+    const t = async (name, fn) => { try { await fn(); } catch (e) { out[name] = e.message; } };
+    await t('pushState', () => { history.pushState({ a: [1] }, '', '/moved'); if (location.pathname !== '/moved') throw new Error('address did not change'); history.replaceState(null, '', at); });
+    await t('toDataURL', () => c.toDataURL()); await t('toBlob', () => new Promise((r) => c.toBlob(r))); await t('getImageData', () => x.getImageData(0, 0, 5, 5)); await t('measureText', () => x.measureText('a')); await t('fonts', () => document.fonts.check('12px serif'));
+    await t('execCommand', () => document.execCommand('copy')); await t('wasm', () => WebAssembly.instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), {})); await t('audio', () => new OfflineAudioContext(1, 100, 44100).startRendering());
+    return out; })()`);
+  ok('the page functions the watcher looks at still work', !Object.keys(watched).length, JSON.stringify(watched));
   const hookLeak = await evaluate(site, `({ send: WebSocket.prototype.send.toString(), ctor: typeof WebSocket, sockets: Object.keys(window).filter((k) => /sitelore/i.test(k)) })`);
   ok('no SiteLore globals on the page', !hookLeak.sockets.length, JSON.stringify(hookLeak.sockets));
   ok('no page errors with capture on', !pageErrors(mark).length, pageErrors(mark).slice(0, 3).join(' | '));

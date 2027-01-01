@@ -46,7 +46,8 @@
       if (typeof orig !== 'function') return;
       exportFunction(function (...args) {
         try { before.call(this, args); } catch { /* never break the page */ }
-        return orig.apply(this, args);
+        // not orig.apply(): `args` belongs to this script, and a function of the page may not read it
+        return Reflect.apply(orig, this, args);
       }, proto, { defineAs: name });
     } catch { /* ignore */ }
   }
