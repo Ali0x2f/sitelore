@@ -8,14 +8,16 @@
 </head>
 <body>
   <header>
-    <strong id="origin">SiteLore</strong>
+    <span class="brand"><img src="../icons/icon.svg" alt=""><span id="origin">SiteLore</span></span>
     <label class="record" id="recordLabel">Record<input type="checkbox" id="toggle" aria-label="Record this site"></label>
   </header>
   <main>
     <h1 id="verdict"></h1>
+    <div id="risk"></div>
     <p id="meta" class="muted"></p>
     <ul id="problems" hidden></ul>
     <button id="main" class="primary" hidden></button>
+    <section id="protect" hidden></section>
     <p id="msg" class="muted" role="status"></p>
     <details id="built">
       <summary><span class="muted">Built with</span> <span id="builtLine">…</span></summary>
@@ -23,7 +25,7 @@
     </details>
     <p id="builtNote" class="muted" hidden></p>
   </main>
-  <footer><button id="mute" class="link" hidden></button><button id="opts" class="link">Settings</button></footer>
+  <footer><button id="mute" class="link" hidden></button><button id="all" class="link">All sites</button><button id="opts" class="link">Settings</button></footer>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

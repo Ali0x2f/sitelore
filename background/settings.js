@@ -17,6 +17,9 @@ export const DEFAULTS = {
   vulnRepeat: 'once',         // notify 'once' per site until Firefox restarts, or 'always' (every page load)
   vulnRecheck: 5,             // seconds until a loaded page is checked once more for late libraries (0 = never)
   vulnMuted: [],              // origins without alerts
+  blockAll: false,            // stop known trackers on every site
+  blockSites: [],             // origins where known trackers are stopped although blockAll is off
+  blockExcept: [],            // origins where nothing is stopped although blockAll is on
   activeProbing: false,       // allow the "Probe" button (same-origin GET only)
   probeDelayMs: 800,
   llm: {

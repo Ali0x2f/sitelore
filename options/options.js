@@ -36,7 +36,7 @@ function readRow(row) {
   return out;
 }
 
-const CHECKS = ['captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'techLogosAll', 'wsCapture'];
+const CHECKS = ['blockAll', 'captureAll', 'storeThirdPartyBodies', 'redactForLLM', 'activeProbing', 'exportStorageValues', 'deepWatch', 'techDetect', 'techLogosAll', 'wsCapture'];
 const SELECTS = ['vulnCheck', 'vulnBadge', 'vulnNotify', 'vulnRepeat', 'vulnRecheck'];
 const rows = {}; // provider name -> its form row, kept while you switch between providers
 
@@ -52,6 +52,7 @@ async function load() {
   for (const k of CHECKS) $(k).checked = !!settings[k];
   for (const k of SELECTS) $(k).value = settings[k];
   showMuted(settings.vulnMuted);
+  showBlocked();
   $('techDbUrl').value = settings.techDbUrl || '';
   $('bodyCapKB').value = Math.round(settings.bodyCapBytes / 1024);
   $('probeDelayMs').value = settings.probeDelayMs;
@@ -74,6 +75,20 @@ function showSites(list) {
   fill($('sitesBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
     h('button', { class: 'link', 'aria-label': `Stop recording ${o}`, onclick: async () => { await send('toggleCapture', { origin: o, on: false }); showSites((await send('getSettings')).enabledSites); } }, 'Stop recording'))) : [h('span', { class: 'muted' }, 'None yet. Use the SiteLore button in the toolbar.')]));
 }
+
+/** The exceptions to the switch above it: allowed sites while it is on, blocked ones while it is off. */
+function showBlocked() {
+  const all = $('blockAll').checked;
+  const list = all ? settings.blockExcept : settings.blockSites;
+  $('blockTitle').textContent = all ? 'Sites where trackers are allowed' : 'Sites where trackers are blocked';
+  fill($('blockBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),
+    h('button', { class: 'link', 'aria-label': `Remove ${o}`, onclick: async () => {
+      const key = all ? 'blockExcept' : 'blockSites';
+      settings = await send('saveSettings', { patch: { [key]: settings[key].filter((x) => x !== o) } });
+      showBlocked();
+    } }, 'Remove'))) : [h('span', { class: 'muted' }, all ? 'None.' : 'None yet. Use the switch in the toolbar popup.')]));
+}
+$('blockAll').addEventListener('change', showBlocked);
 
 function showMuted(list) {
   fill($('mutedBox'), ...(list.length ? list.map((o) => h('span', { class: 'pill mono' }, o.replace(/^https?:\/\//, ''),

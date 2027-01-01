@@ -12,6 +12,10 @@ import { toSDL, buildQuery, baseType, INTERESTING_FIELD } from '../lib/graphql.j
 import { summarize, summaryMarkdown } from '../lib/summary.js';
 import { SEVERITY_LABEL } from '../lib/findings.js';
 import { summaryView } from './summary.js';
+import { homeView } from './home.js';
+import { speedView } from './speed.js';
+import { securityView } from './security.js';
+import { copyAs, EXPORTS, openPalette, startPalette } from './devtools.js';
 
 const $ = (id) => document.getElementById(id);
 // Everything typed or selected for one site. Reset when another site is opened, so filters,
@@ -83,7 +87,7 @@ function renderSites() {
   const now = origins.join(' ');
   if (now !== listed) { // a list that is open would close when it is redrawn
     listed = now;
-    fill($('site'), ...(origins.length ? [] : [h('option', { value: '' }, 'No sites yet')]), state.origin || !origins.length ? null : h('option', { value: '' }, 'Pick a site'),
+    fill($('site'), ...(origins.length ? [] : [h('option', { value: '' }, 'No sites yet')]), origins.length ? h('option', { value: '' }, 'All sites') : null,
       ...origins.map((o) => h('option', { value: o }, nameOf(o))));
   }
   $('site').value = state.origin || '';
@@ -118,6 +122,7 @@ async function refresh({ render = true } = {}) {
 
 function renderHeader() {
   const { site, origin } = state;
+  document.body.classList.toggle('start', !origin);
   document.title = origin ? `${nameOf(origin)} · SiteLore` : 'SiteLore';
   $('siteMeta').textContent = !origin ? '' : site ? `${(site.requestCount || 0).toLocaleString()} requests, last seen ${timeAgo(site.lastSeen)}` : 'Nothing recorded yet';
   $('captureToggle').checked = state.captureOn;
@@ -136,14 +141,33 @@ function renderHeader() {
 }
 
 function emptyState() {
-  if (state.sites.length && !state.origin) return h('div', { class: 'empty' }, h('h1', {}, 'Pick a site'), h('p', {}, 'Choose one of your recorded sites at the top.'));
+  if (state.sites.length && !state.origin) return homeView(ui);
   return h('div', { class: 'empty' }, h('h1', {}, 'Record your first site'),
     h('ol', {}, h('li', {}, 'Open the website you are curious about.'), h('li', {}, 'Click the SiteLore button in the toolbar, then ', h('b', {}, 'Record and reload'), '.'), h('li', {}, 'Use the site for a moment. The summary appears here.')),
     h('p', { class: 'muted' }, 'Everything stays on this device, and nothing here needs AI.'));
 }
 
+/** What the sections in files of their own get to work with. */
+const ui = {
+  state,                                   // { origin, site, endpoints, sites, open: Set (survives redraws), … }
+  load, send, refresh,                     // load() caches until the next refresh and adds the origin
+  redraw: () => renderView(),
+  go: (tab) => go(tab), routeTo: (origin, tab) => routeTo(origin, tab),
+  search: (...a) => search(...a), group: (...a) => group(...a),
+  openEndpoint: (e) => openEndpoint(e), openTech: (name, t) => openTech(name, t),
+  drawer: (...nodes) => { fill($('drawerBody'), ...nodes); showDrawer(); }, closeDrawer: () => closeDrawer(),
+  run: (button, type, extra) => runAction(button, type, extra),  // a background action with progress, then refresh
+  say: (text) => showProgress(1, 1, text),                       // a short message at the top; start failures with ⚠
+  copy: (text, what = 'Copied') => navigator.clipboard.writeText(text).then(() => showProgress(1, 1, what), (e) => showProgress(1, 1, `⚠ ${e.message}`)),
+  save: (suffix, text, type) => download(`sitelore-${slug(state.origin || 'all-sites')}${suffix}`, text, type),
+  exportAs: (kind) => exportAs(kind), nameOf,
+};
+
 // ---------------------------------------------------------------- views
 const views = {
+  speed: () => speedView(ui),
+  security: () => securityView(ui),
+
   async summary() {
     const s = state.site;
     const [findings, storage, revs, settings] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory'), load('getSettings')]);
@@ -589,6 +613,7 @@ async function openEndpoint(e) {
       h('dt', {}, 'First / last'), h('dd', {}, `${timeAgo(e.firstSeen)} / ${timeAgo(e.lastSeen)}`)),
     e.reqSchema ? h('div', {}, h('h3', {}, 'Fields sent'), h('pre', {}, sketch(e.reqSchema, { examples: true }))) : null,
     e.schema ? h('div', {}, h('h3', {}, 'Fields in the answer'), h('pre', {}, sketch(e.schema, { examples: true }))) : null,
+    copyAs(e, samples, ui),
     ...samples.sort((a, b) => b.ts - a.ts).map((s, i) => h('details', { open: i === 0 },
       h('summary', {}, `Sample · ${s.status ?? ''} · ${new Date(s.ts).toLocaleString()}${s.truncated ? ' · truncated' : ''}`),
       s.requestBody ? h('div', {}, h('div', { class: 'muted' }, 'Request body'), h('pre', {}, pretty(s.requestBody))) : null,
@@ -729,6 +754,7 @@ async function exportAs(kind) {
   if (!state.origin) return;
   const name = `sitelore-${slug(state.origin)}`;
   try {
+    if (Object.hasOwn(EXPORTS, kind)) { await EXPORTS[kind].run(ui); return; }
     if (kind === 'summary') {
       const [findings, storage, revs] = await Promise.all([load('getFindings'), load('getStorage'), load('getHistory')]);
       download(`${name}-summary.md`, redactString(summaryMarkdown(summarize({ site: state.site, endpoints: state.endpoints, findings, storage, history: revs }))), 'text/markdown');
@@ -753,7 +779,10 @@ async function exportAs(kind) {
 }
 
 // ---------------------------------------------------------------- wiring
-$('site').onchange = (e) => { if (e.target.value) routeTo(e.target.value, here()); };
+$('site').onchange = (e) => routeTo(e.target.value || null, here());
+$('home').onclick = (e) => { e.preventDefault(); routeTo(null); };
+$('findBtn').onclick = () => openPalette(ui);
+if (/Mac/.test(navigator.platform)) $('findBtn').querySelector('kbd').textContent = '⌘ K';
 $('captureToggle').onchange = (e) => setCapture(e.target.checked);
 $('checkBtn').onclick = (e) => runAction(e.currentTarget, 'fullCheck');
 $('scanBtn').onclick = (e) => runAction(e.currentTarget, 'scanJS').then((r) => r && go('summary'));
@@ -844,8 +873,9 @@ async function readSettings() {
 // settings live on another page: read them again when you come back
 window.addEventListener('focus', () => readSettings().then(() => { if (state.origin) refreshSoon(); }).catch(() => {}));
 
+for (const [id, x] of Object.entries(EXPORTS)) $('exportMenu').lastElementChild.append(h('button', { 'data-export': id }, x.label, h('small', {}, x.note)));
+startPalette(ui);
 await readSettings();
 await loadSites();
-if (!parseRoute().origin && state.sites[0]) history.replaceState(null, '', location.pathname + location.search + routeOf(state.sites[0].origin));
 state.origin = undefined; // nothing drawn yet: the first route always loads
 await applyRoute();

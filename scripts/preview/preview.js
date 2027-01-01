@@ -167,7 +167,7 @@ await sleep(1800);
 
 // ------------------------------------------------------------------ render the real page
 const view = params.get('view') || 'dashboard';
-const page = ['popup', 'options'].includes(view) ? view : 'dashboard';
+const page = ['popup', 'options', 'welcome'].includes(view) ? view : 'dashboard';
 const html = await (await fetch(`/${page}/${page}.html`)).text();
 const doc = new DOMParser().parseFromString(html, 'text/html');
 const base = document.createElement('base');
@@ -177,7 +177,7 @@ for (const l of doc.querySelectorAll('link[rel=stylesheet]')) document.head.appe
 for (const s of doc.body.querySelectorAll('script')) s.remove();
 document.body.innerHTML = doc.body.innerHTML;
 document.body.className = doc.body.className;
-if (page === 'dashboard') location.hash = '#' + encodeURIComponent(ORIGIN);
+if (page === 'dashboard' && !params.has('home')) location.hash = '#' + encodeURIComponent(ORIGIN);
 await import(`/${page}/${page}.js`);
 await sleep(1500);
 if (page === 'dashboard') {

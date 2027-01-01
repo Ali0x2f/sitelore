@@ -1,16 +1,23 @@
 /* ---------------------------------------------------------------- page */
 header, nav, main, .progress { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 24px; }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 16px; padding-bottom: 8px; }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-top: 14px; padding-bottom: 8px; }
+.top .brand { margin-right: 6px; font-size: 16px; }
+#findBtn { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); }
+/* on the start page there is no site to act on */
+body.start :is(nav, #recordLabel, #checkBtn, #exportMenu, #siteMeta, #scanBtn, #huntBtn, #sketchBtn, #probeBtn, #analyzeBtn, #wipeBtn, #moreMenu hr) { display: none; }
+body.start header { padding-bottom: 14px; }
+body.start #findBtn { margin-left: auto; }
 #site { max-width: 340px; font-weight: 600; }
 .record { display: flex; align-items: center; gap: 8px; min-height: 34px; cursor: pointer; }
 #siteMeta { flex: 1; min-width: 180px; }
-nav { display: flex; flex-wrap: wrap; gap: 0 20px; border-bottom: 1px solid var(--line); }
+nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
 nav a { padding: 10px 0 8px; border-bottom: 2px solid transparent; text-decoration: none; color: var(--muted); }
 nav a:hover { color: var(--ink); }
-nav a[aria-current=page] { color: var(--ink); border-color: var(--ink); font-weight: 600; }
+nav a[aria-current=page] { color: var(--ink); border-color: var(--accent); font-weight: 600; }
 main { padding-top: 24px; padding-bottom: 60px; }
 main:focus, .drawer:focus { outline: none; }
-main h1 { font-size: 26px; margin: 0 0 8px; }
+main h1 { font-size: 26px; letter-spacing: -.01em; margin: 0 0 8px; }
 main h2 { font-size: 17px; margin: 28px 0 8px; }
 main > div > h2:first-child { margin-top: 0; }
 .small { font-size: 13px; }
@@ -18,15 +25,15 @@ main > div > h2:first-child { margin-top: 0; }
 
 /* menus */
 .menu { position: relative; }
-.menu > summary { list-style: none; cursor: pointer; border: 1px solid var(--control); border-radius: var(--radius); padding: 6px 12px; }
+.menu > summary { list-style: none; cursor: pointer; background: var(--bg); border: 1px solid var(--control); border-radius: var(--radius); padding: 6px 12px; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu > summary:hover, .menu[open] > summary { background: var(--hover); }
-.menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 300px; padding: 4px; background: var(--bg); border: 1px solid var(--control); border-radius: var(--radius); }
+.menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 300px; padding: 4px; background: var(--bg); border: 1px solid var(--control); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / .14); max-height: calc(100vh - 90px); overflow: auto; }
 .menu > div button { display: block; width: 100%; text-align: left; border: 0; padding: 8px 10px; }
 .menu small { display: block; color: var(--muted); font-size: 12.5px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .progress { display: flex; align-items: center; gap: 12px; padding-top: 12px; }
-.progress progress { width: 160px; accent-color: var(--ink); }
+.progress progress { width: 160px; accent-color: var(--accent); }
 .progress.failed { color: var(--bad); }
 .empty { max-width: 640px; padding: 16px 0; }
 .empty h1, .empty h2 { font-size: 22px; margin: 0 0 8px; }
@@ -35,9 +42,11 @@ main > div > h2:first-child { margin-top: 0; }
 .summary { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0 48px; align-items: start; }
 .summary p { margin: 0 0 12px; max-width: 70ch; }
 .summary aside > h2:first-child { margin-top: 0; }
+.summary .risk { margin: 0 0 16px; }
 .summary table { width: 100%; }
-aside th { font-weight: 400; width: 55%; }
-aside th .logo { margin-right: 4px; }
+aside table { font-size: 13px; }
+aside th { position: relative; font-weight: 400; width: 55%; }
+aside th:has(.logo) { padding-left: 24px; } aside th .logo { position: absolute; left: 0; }
 aside td { color: var(--muted); }
 aside table + p { margin-top: 10px; }
 .rows { border-top: 1px solid var(--line); }
@@ -73,7 +82,7 @@ td.url, td .url { overflow-wrap: anywhere; font-family: var(--mono); font-size: 
 .group { display: flex; flex-wrap: wrap; }
 .group button { border-radius: 0; margin-left: -1px; }
 .group button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; } .group button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
-.group button[aria-pressed=true], .group button[aria-pressed=true]:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.group button[aria-pressed=true], .group button[aria-pressed=true]:hover { position: relative; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .group button:focus-visible { position: relative; }
 
 /* ---------------------------------------------------------------- changes */
@@ -106,7 +115,7 @@ td.url, td .url { overflow-wrap: anywhere; font-family: var(--mono); font-size: 
 .gql-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
 
 /* ---------------------------------------------------------------- details panel */
-.drawer { position: fixed; inset: 0 0 0 auto; width: min(780px, 72vw); background: var(--bg); border-left: 1px solid var(--control); overflow: auto; padding: 20px 24px; z-index: 10; }
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(780px, 72vw); background: var(--bg); border-left: 1px solid var(--control); box-shadow: -8px 0 30px rgb(0 0 0 / .12); overflow: auto; padding: 20px 24px; z-index: 10; }
 .drawer .close { position: absolute; top: 16px; right: 20px; }
 .drawer h2 { font-size: 17px; overflow-wrap: anywhere; margin: 0 90px 8px 0; }
 .drawer h3 { font-size: 14px; margin: 20px 0 6px; }
@@ -144,3 +153,4 @@ pre { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px
 
 .vulns { margin: 0; padding: 0; list-style: none; }
 .vulns li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+@media (max-width: 640px) { nav { gap: 0 14px; } #findBtn kbd { display: none; } }

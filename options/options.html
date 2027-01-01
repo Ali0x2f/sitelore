@@ -2,22 +2,33 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
   <title>SiteLore settings</title>
   <link rel="icon" href="../icons/icon.svg">
   <link rel="stylesheet" href="../ui/theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
+  <header><div><a class="brand" href="../dashboard/dashboard.html"><img src="../icons/icon.svg" alt="">SiteLore</a><h1>Settings</h1></div></header>
   <div class="wrap">
-    <h1>SiteLore settings</h1>
+  <nav aria-label="Settings">
+    <a href="#protection">Tracker protection</a><a href="#recording">Recording</a><a href="#looking">What to look for</a>
+    <a href="#alerts">Vulnerability alerts</a><a href="#privacy">Privacy</a><a href="#ai">AI</a><a href="#advanced">Advanced</a>
+  </nav>
+  <div>
+    <section class="card" id="protection">
+      <h2>Tracker protection</h2>
+      <label class="check"><input type="checkbox" id="blockAll"><span>Block trackers on every site<small>Stops requests to companies known for following visitors. Services that pages need, such as payments, videos and fonts, are left alone. If a site stops working, allow its trackers in the popup.</small></span></label>
+      <div class="field"><span id="blockTitle">Sites where trackers are blocked</span><div id="blockBox" class="sitelist"></div></div>
+    </section>
 
-    <section class="card">
+    <section class="card" id="recording">
       <h2>Recording</h2>
       <label class="check"><input type="checkbox" id="captureAll"><span>Record every site I visit<small>Off: only sites you switch on in the popup are recorded. Recommended.</small></span></label>
       <div class="field">Sites being recorded<div id="sitesBox" class="sitelist"></div></div>
     </section>
 
-    <section class="card">
+    <section class="card" id="looking">
       <h2>What to look for</h2>
       <label class="check"><input type="checkbox" id="techDetect"><span>Identify technologies<small>Compares the site with the open-source <a href="https://github.com/enthec/webappanalyzer" target="_blank" rel="noopener">webappanalyzer</a> rules (GPL-3.0). The rules are downloaded from GitHub, about 3.5 MB, and refreshed weekly, plus one set of common logos, about 1 MB, and a daily list of known vulnerabilities from <a href="https://github.com/RetireJS/retire.js" target="_blank" rel="noopener">Retire.js</a>, about 0.7 MB. Nothing about you or the sites is sent.</small></span></label>
       <label class="check"><input type="checkbox" id="techLogosAll"><span>Logos of less common technologies<small>Downloads each one from GitHub the first time it is found, so GitHub can see which technology it was, but not on which site. Off: they show a letter instead.</small></span></label>
@@ -26,7 +37,7 @@
       <label class="check"><input type="checkbox" id="storeThirdPartyBodies"><span>Responses from other companies’ servers<small>Uses more space. Off: only their addresses and sizes are kept.</small></span></label>
     </section>
 
-    <section class="card">
+    <section class="card" id="alerts">
       <h2>Vulnerability alerts</h2>
       <p class="muted">Looks for JavaScript libraries with known vulnerabilities as soon as a page has loaded. Runs on this device; nothing about the page is stored or sent. Needs "Identify technologies". Changes apply from the next page load.</p>
       <div class="row">
@@ -39,14 +50,14 @@
       <div class="field">Muted sites<div id="mutedBox" class="sitelist"></div></div>
     </section>
 
-    <section class="card">
+    <section class="card" id="privacy">
       <h2>Privacy</h2>
       <p class="muted">Everything stays in this browser. Fields named like a password, PIN or card number are blanked before a sent form is stored. Exports mask tokens, emails and other personal fields.</p>
       <label class="check"><input type="checkbox" id="exportStorageValues"><span>Include real cookie and storage values in exports<small>These can log someone in as you. Only switch it on for files you keep to yourself.</small></span></label>
       <label class="check"><input type="checkbox" id="redactForLLM"><span>Remove secrets before anything is sent to an AI<small>Only matters when you use an AI provider. Recommended.</small></span></label>
     </section>
 
-    <section class="card">
+    <section class="card" id="ai">
       <h2>AI <span class="muted">(optional)</span></h2>
       <p class="offline-note"><b>SiteLore works fully without AI.</b> A provider only adds plain-English notes on endpoints and the chat.</p>
       <label>Provider<select id="bulkProvider"></select></label>
@@ -77,6 +88,7 @@
     <p class="card muted">SiteLore is open source: <a href="https://github.com/Ali0x2f/sitelore" target="_blank" rel="noopener">code and help on GitHub</a>.</p>
 
     <div class="savebar"><button class="primary" id="save" disabled>Save settings</button> <span id="saved" class="muted" role="status"></span></div>
+  </div>
   </div>
   <script type="module" src="options.js"></script>
 </body>
