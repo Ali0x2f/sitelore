@@ -66,7 +66,7 @@ function fireRequest({ url, type, status = 200, headers = [], body }) {
   wr.onHeadersReceived.fire({ requestId: id, statusCode: status, responseHeaders: headers });
   const f = filters.get(id);
   if (f) { filters.delete(id); if (body) f.ondata({ data: enc.encode(body).buffer }); f.onstop(); }
-  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: false, responseSize: body?.length || 0, timeStamp: now + 20, url });
+  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: false, responseSize: 0, timeStamp: now + 20, url });
 }
 const headerList = (res) => {
   const out = [];

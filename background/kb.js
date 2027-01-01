@@ -1,9 +1,9 @@
 // IndexedDB knowledge base. Every store is scoped by `origin` (the top-level site).
 import { originOf } from '../lib/util.js';
-import { redactExport } from '../lib/redact.js';
+import { redactExport, authNames } from '../lib/redact.js';
 
 const DB_NAME = 'sitelore';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 export const WS_FRAME_CAP_PER_SITE = 5000;
 export const REQUEST_CAP_PER_SITE = 20000;
 export const SAMPLES_PER_ENDPOINT = 3;
@@ -33,6 +33,17 @@ export function openDB() {
         const w = db.createObjectStore('wsframes', { keyPath: 'id', autoIncrement: true });
         w.createIndex('origin', 'origin');
         w.createIndex('endpointId', 'endpointId');
+      }
+      if (ev.oldVersion >= 1 && ev.oldVersion < 5) {
+        // v5: earlier versions could keep a login token where the kind of login belongs. Requests carry it too, but
+        // are only read for exports, which clean it themselves; there can be too many of them to go through here
+        req.transaction.objectStore('endpoints').openCursor().onsuccess = (e) => {
+          const cur = e.target.result;
+          if (!cur) return;
+          const auth = authNames(cur.value.auth);
+          if (JSON.stringify(auth) !== JSON.stringify(cur.value.auth || [])) cur.update({ ...cur.value, auth });
+          cur.continue();
+        };
       }
       if (ev.oldVersion >= 1) return;
       db.createObjectStore('sites', { keyPath: 'origin' });
@@ -223,7 +234,7 @@ export async function importSite(data) {
   const site = { hosts: {}, tech: {}, assets: {}, categories: {}, cookies: [], securityHeaders: {}, usage: {}, requestCount: 0, firstSeen: Date.now(), lastSeen: Date.now(), ...data.site };
   const incoming = {
     sites: [site],
-    endpoints: rows(data.endpoints, 'id').map((e) => ({ hits: 0, statuses: {}, contentTypes: [], examples: [], sources: [], auth: [], reqHeaderNames: [], pages: [], ...e })),
+    endpoints: rows(data.endpoints, 'id').map((e) => ({ hits: 0, statuses: {}, contentTypes: [], examples: [], sources: [], auth: [], reqHeaderNames: [], pages: [], ...e, auth: authNames(e.auth) })),
     samples: fresh(data.samples),
     pages: rows(data.pages, 'url'),
     findings: rows(data.findings, 'id'),

@@ -4,7 +4,7 @@ import * as kb from './kb.js';
 import { classify, fingerprint } from '../lib/classify.js';
 import { templateUrl, graphqlOperation } from '../lib/template.js';
 import { infer, merge, schemaHash } from '../lib/schema.js';
-import { hash, safeUrl, tryParseJSON, tryParseNDJSON, truncate } from '../lib/util.js';
+import { hash, safeUrl, transferSize, tryParseJSON, tryParseNDJSON, truncate } from '../lib/util.js';
 import { redactUrl, scrubTyped } from '../lib/redact.js';
 import { noteSecurity } from '../lib/security.js';
 import { getSettings } from './settings.js';
@@ -143,6 +143,7 @@ export function absorbJSON(ep, json, { url, status, rawText, requestBody, trunca
 
 /** Entry point for every finished network request. */
 export async function ingest(rec) {
+  if (rec.completed && !rec.error && !rec.isHop) rec.size = transferSize(rec);
   const settings = await getSettings();
   const origin = rec.origin;
   rec.requestBody = scrubTyped(rec.requestBody);

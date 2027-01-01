@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { startServer, TRACKED } from './firefox/server.mjs';
+import { startServer, TRACKED, WEIGHTS } from './firefox/server.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const FIREFOX = process.env.FIREFOX;
@@ -219,6 +219,15 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
   const popupText = await evaluate(extTab, `document.querySelector('main').innerText.trim().replace(/\\s+/g, ' ')`); // the popup is the open tab here, so it is not on a website
   const popupErrs = logs.slice(mark).filter((l) => l.level === 'error' && l.source?.context === extTab).map((l) => l.text);
   ok('popup page renders without errors', popupText.startsWith('Open a website') && !popupErrs.length, popupErrs.join(' | ') || popupText);
+
+  // sizes: by the length the server sends, by the body read, and by the page's own measurements
+  const weighed = await evaluate(extTab, `(async () => {
+    const { readRows } = await import('/lib/speed.js');
+    const ask = (type) => browser.runtime.sendMessage({ type, origin: ${JSON.stringify(LOCAL)} });
+    const rows = readRows(await ask('getRequests'), await ask('getPages'));
+    return Object.fromEntries(rows.filter((r) => !r.cached && r.bytes != null).map((r) => [new URL(r.url).pathname, r.bytes]));
+  })()`);
+  ok('response sizes are known', Object.entries(WEIGHTS).every(([p, n]) => weighed[p] === n), JSON.stringify({ expected: WEIGHTS, weighed }));
 
   // GraphQL: observed operations, then introspection
   const g0 = await call('getGraphql', { origin: LOCAL });

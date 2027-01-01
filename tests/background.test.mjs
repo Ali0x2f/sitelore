@@ -117,6 +117,17 @@ test('a page load stores its complete security headers for the report', async ()
   assert.equal(site.headerCheck.url, 'https://site.example/');
 });
 
+test('an Authorization header that is only a token leaves no trace of it', () => {
+  records.length = 0;
+  for (const [id, value] of [['t1', 'SeCrEtToKeN123'], ['t2', 'Bearer SeCrEtToKeN123'], ['t3', '  ']]) {
+    begin({ requestId: id, type: 'main_frame', url: 'https://site.example/' });
+    wr.onSendHeaders.fire({ requestId: id, requestHeaders: [{ name: 'Authorization', value }] });
+    wr.onCompleted.fire({ requestId: id, statusCode: 200, timeStamp: now(), url: 'https://site.example/' });
+  }
+  assert.deepEqual(records.map((r) => r.auth), [['authorization'], ['bearer'], ['authorization']]);
+  assert.ok(!/secrettoken/i.test(JSON.stringify(records)));
+});
+
 test('every redirect hop is recorded and the chain is kept', () => {
   records.length = 0;
   const doc = { documentUrl: 'https://site.example/' };

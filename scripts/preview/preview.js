@@ -83,11 +83,11 @@ function request({ url, type = 'xmlhttprequest', method = 'GET', status = 200, c
   if (answers.some((r) => r?.cancel)) { wr.onErrorOccurred.fire({ requestId: id, tabId: TAB.id, url, type, error: 'NS_ERROR_ABORT', timeStamp: now + 1 }); return; }
   wr.onSendHeaders.fire({ requestId: id, requestHeaders: [...(auth ? [{ name: 'Cookie', value: '_shop_session=…' }] : []), ...(url.includes('/graphql') ? [{ name: 'Authorization', value: 'Bearer eyJ…' }, { name: 'X-Shop-Client', value: 'web/4.12' }] : [])] });
   if (error) { wr.onErrorOccurred.fire({ requestId: id, error, timeStamp: now + took }); return; }
-  wr.onHeadersReceived.fire({ requestId: id, statusCode: status, timeStamp: now + wait, responseHeaders: [{ name: 'Content-Type', value: ct }, ...headers] });
+  wr.onHeadersReceived.fire({ requestId: id, statusCode: status, timeStamp: now + wait, responseHeaders: [{ name: 'Content-Type', value: ct }, { name: 'Content-Length', value: String(size ?? (body?.length || 2000 + (rid * 37) % 9000)) }, ...headers] });
   if (redirect && redirect !== 'to') { wr.onBeforeRedirect.fire({ requestId: id, url, redirectUrl: redirect, statusCode: status, timeStamp: now + took }); return; }
   const f = filters.get(id);
   if (f) { filters.delete(id); if (body != null) f.ondata({ data: enc.encode(body).buffer }); f.onstop(); }
-  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: cached, responseSize: size ?? (body?.length || 2000 + (rid * 37) % 9000), timeStamp: now + took, url });
+  wr.onCompleted.fire({ requestId: id, statusCode: status, fromCache: cached, responseSize: 0, timeStamp: now + took, url });
 }
 const J = JSON.stringify;
 const product = (id, name, price, extra = {}) => ({ id, handle: name.toLowerCase().replace(/\s+/g, '-'), title: name, price, currency: 'EUR', available: id % 3 !== 0, images: [{ src: `https://cdn.shop.example/p/${id}.webp`, alt: name }], vendor: 'Lumen Supply', tags: ['lighting'], ...extra });

@@ -2,6 +2,7 @@
 import { originOf, safeUrl, isThirdParty, topUrlOf } from '../lib/util.js';
 import { wantsBody } from '../lib/classify.js';
 import { keepHeaders } from '../lib/security.js';
+import { authName } from '../lib/redact.js';
 import { getSettings } from './settings.js';
 import { wasBlocked } from './protect.js';
 
@@ -159,7 +160,7 @@ const LISTENERS = {
     const auth = [];
     for (const h of d.requestHeaders || []) {
       const k = h.name.toLowerCase();
-      if (k === 'authorization') auth.push((h.value || '').split(' ')[0].toLowerCase() || 'authorization');
+      if (k === 'authorization') auth.push(authName((h.value || '').trim().split(/\s/)[0]));
       else if (k === 'cookie') auth.push('cookie');
       else if (/^x-(api-key|auth|access-token|csrf|xsrf)/.test(k)) auth.push(k);
       if (k === 'content-type') rec.reqContentType = h.value;
@@ -188,7 +189,7 @@ const LISTENERS = {
     const ct = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-type');
     const cl = (d.responseHeaders || []).find((h) => h.name.toLowerCase() === 'content-length');
     rec.contentType = ct?.value || '';
-    if (cl) rec.contentLength = Number(cl.value);
+    if (/^\d+$/.test(cl?.value || '')) rec.contentLength = Number(cl.value);
     rec.setCookies = (d.responseHeaders || []).filter((h) => h.name.toLowerCase() === 'set-cookie')
       .map((h) => (h.value || '').split('=')[0].trim()).filter(Boolean); // cookie NAMES only
     if (rec.type === 'main_frame') {
@@ -232,7 +233,7 @@ const LISTENERS = {
     rec.status = d.statusCode;
     rec.fromCache = d.fromCache;
     rec.ip = d.ip;
-    rec.size = d.responseSize ?? rec.contentLength;
+    rec.responseSize = d.responseSize;
     rec.duration = Math.round(d.timeStamp - rec.ts);
     rec.finalUrl = d.url;
     finish(rec);
