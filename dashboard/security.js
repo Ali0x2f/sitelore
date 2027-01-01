@@ -31,7 +31,7 @@ export async function securityView(ui) {
   return h('div', { class: 'security' },
     h('h1', {}, report.title),
     h('p', {}, report.visitor),
-    h('p', { class: 'muted' }, report.page ? ['Headers read from ', h('span', { class: 'url' }, report.page.url), `, ${timeAgo(report.page.ts)}. `] : `This site was recorded before SiteLore kept these headers. ${reload} `,
+    h('p', { class: 'muted' }, report.page ? ['Headers read from ', h('span', { class: 'url' }, report.page.url), `, ${timeAgo(report.page.ts)}. `] : site.pageError ? `The page answered with an error (${site.pageError.status}), so there are no headers to judge. Open a page that works. ` : `This site was recorded before SiteLore kept these headers. ${reload} `,
       report.page && report.unseen ? `${n(report.unseen, 'check is', 'checks are')} waiting for more. ` : null),
     h('p', {}, h('button', { 'data-k': 'copy:report', onclick: () => ui.copy(markdown(), 'Report copied as Markdown') }, 'Copy report')),
     h('h2', {}, 'Checks'),

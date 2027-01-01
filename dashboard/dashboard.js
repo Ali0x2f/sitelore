@@ -220,7 +220,7 @@ const views = {
         h('button', { onclick: () => { state.showValues = !state.showValues; renderView(); } }, state.showValues ? 'Hide values' : 'Show values'),
         h('button', { onclick: (e) => runAction(e.currentTarget, 'refreshStorage').then(() => setTimeout(reload, 1500)) }, 'Read again')),
       list.length ? h('table', {}, h('thead', {}, h('tr', {}, ...['Name', 'What it is', 'Kept in', 'Notes', 'Goes away', 'Value'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, ...list.map(row)))
-        : h('p', { class: 'muted' }, entries.length ? 'Nothing here matches.' : 'Reload the page while recording to see its cookies and stored data.'),
+        : h('p', { class: 'muted' }, entries.length ? 'Nothing here matches.' : state.site?.storageStats?.web ? 'This site has stored nothing in your browser.' : 'Reload the page while recording to see its cookies and stored data.'),
       h('p', { class: 'muted small' }, 'Values stay on this device. They are masked in exports unless you change that in Settings, and never sent to an AI.'));
   },
 
@@ -232,8 +232,8 @@ const views = {
     const all = revs.flatMap((r) => (r.baseline ? [] : r.changes));
     const changed = all.filter((c) => c.type === 'change').length;
     const since = new Date(revs[revs.length - 1].ts).toLocaleDateString();
-    const AREA = { schema: 'fields', deploy: 'new version', scripts: 'scripts', tech: 'technologies', 'third-party': 'other companies', headers: 'headers' };
-    const item = (c) => h('li', {}, c.title, c.area === 'baseline' ? null : h('span', { class: 'muted' }, ` ${AREA[c.area] || c.area}`), ['high', 'medium'].includes(c.severity) ? h('span', { class: `sev-${c.severity}` }, ` ${SEVERITY_LABEL[c.severity]}`) : null,
+    const AREA = { schema: 'fields', deploy: 'new version', scripts: 'scripts', tech: 'technologies', 'third-party': 'other companies', headers: 'headers', endpoints: '' };
+    const item = (c) => h('li', {}, c.title, c.area === 'baseline' ? null : h('span', { class: 'muted' }, ` ${AREA[c.area] ?? c.area}`), ['high', 'medium'].includes(c.severity) ? h('span', { class: `sev-${c.severity}` }, ` ${SEVERITY_LABEL[c.severity]}`) : null,
       c.detail ? h('div', { class: 'muted' }, c.detail) : null,
       c.items?.length > 1 ? h('details', { 'data-k': `chg:${c.title}` }, h('summary', {}, `All ${c.items.length}`), h('pre', {}, c.items.join('\n'))) : null);
     return h('div', {},
@@ -571,7 +571,7 @@ let shown = '';
 async function renderView() {
   const seq = ++renderSeq;
   const name = here();
-  document.querySelectorAll('#tabs a').forEach((a) => { if (a.dataset.tab === state.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('#tabs a').forEach((a) => { if (a.dataset.tab === state.tab) { a.setAttribute('aria-current', 'page'); a.parentElement.scrollLeft = Math.max(0, a.offsetLeft + a.offsetWidth - a.parentElement.clientWidth); } else a.removeAttribute('aria-current'); });
   let node;
   try { node = state.origin ? await views[state.tab]() : await emptyState(); }
   catch (e) {

@@ -154,6 +154,18 @@ test('the same thing loaded several times', () => {
   for (const extra of [{ url: `${ORIGIN}/api/a?token=REDACTED` }, { method: 'POST' }, { status: 206 }, { fromCache: true }, { size: 100 }]) assert.equal(tip(twice(extra), 'repeats'), undefined, JSON.stringify(extra));
 });
 
+test('files fetched several times because the browser was told to skip its copies are not the page’s fault', () => {
+  const fonts = [1, 2, 3].map((i) => file('/f.woff2', 300 + i, 40, 'font', 47 * KB));
+  assert.ok(tip([page(), ...fonts], 'repeats'));
+  assert.equal(tip([page({ forced: true }), ...fonts], 'repeats'), undefined);
+});
+
+test('an icon the browser asks for by itself is not a failed request of the page', () => {
+  const missing = (path) => row(path, 400, 20, { type: 'image', category: 'image', status: 404 });
+  assert.equal(tip([page(), missing('/favicon.ico')], 'failed'), undefined);
+  assert.ok(tip([page(), missing('/logo.png')], 'failed'));
+});
+
 test('slow answers, with median and slowest', () => {
   const visits = [0, 60000, 120000].flatMap((n, i) => [page({ load: T + n, start: T + n, ts: T + n + 2000, duration: 2000, wait: 1000 + i * 400 }), row('/api/a', 2100, 1500, { load: T + n, start: T + n + 2100, ts: T + n + 3600, wait: 900 + i * 100, endpointId: 'constructor' })]);
   const t = tip(visits, 'page');

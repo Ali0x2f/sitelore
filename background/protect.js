@@ -4,6 +4,7 @@
 import { getSettings, saveSettings } from './settings.js';
 import { siteDataCount, clearSiteData } from './sitedata.js';
 import { judge, blockingOn, blockingAnywhere, switchBlocking, newPage, findPage, tally, pageReport } from '../lib/protect.js';
+import { NEVER_SENT } from '../lib/classify.js';
 import { originOf, safeUrl, topUrlOf } from '../lib/util.js';
 
 const ALL = { urls: ['<all_urls>'] };
@@ -11,8 +12,6 @@ const MAX_TABS = 500;          // tabs are dropped when they close; this is for 
 const PAGES_PER_TAB = 4;       // Back shows an earlier page without loading it, and a download leaves the old page in place
 const MAX_BLOCKED_IDS = 1000;
 const MAX_FILES = 300;         // per page
-// the request never reached the other company: cancelled by an add-on, stopped by Firefox, or no such host (DNS filters)
-const NEVER_SENT = /^NS_ERROR_(ABORT|\w*(TRACKING|FINGERPRINTING|CRYPTOMINING)_URI|BLOCKED_BY_POLICY|UNKNOWN_HOST|UNKNOWN_PROXY_HOST|CONNECTION_REFUSED|OFFLINE)$/;
 
 const tabs = new Map();        // tabId -> pages, newest last
 const blockedIds = new Set();  // requests SiteLore cancelled, so that their error is not taken for the site's
@@ -66,6 +65,15 @@ function decide(d) {
 // only the first requests of a browser start have to wait for the settings
 const block = (d) => (rules ? decide(d) : ready.then(() => decide(d)));
 
+/** Firefox sends a request on by itself, to https for one, before it leaves the browser. The same request comes back
+ *  with its new address and is counted then. */
+function movedInside(d) {
+  if (d.statusCode || d.tabId < 0 || d.type === 'main_frame' || blockedIds.has(d.requestId)) return;
+  const page = pageOf(d);
+  const verdict = page && judge(d, page.host);
+  if (verdict) tally(page, verdict, 'moved');
+}
+
 /** Firefox's own protection or another blocker was faster: that company was not told either. */
 function failed(d) {
   if (d.tabId < 0 || blockedIds.has(d.requestId) || !NEVER_SENT.test(d.error || '')) return;
@@ -87,6 +95,7 @@ async function sync() {
 export function start() {
   browser.webRequest.onBeforeRequest.addListener(count, ALL);
   browser.webRequest.onErrorOccurred.addListener(failed, ALL);
+  browser.webRequest.onBeforeRedirect.addListener(movedInside, ALL);
   // Always registered, also while nothing is blocked. Firefox holds back the first requests of a browser start only
   // for listeners that were added at the start before, so one that came and went with the setting would let the
   // trackers of restored tabs through once. It costs no measurable time: 240 requests took 263 ms with, 269 ms without.
