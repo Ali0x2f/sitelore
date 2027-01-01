@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.6.1 — 2027-01-01
+
+This version fixes what a long test in Firefox 140 and 162 found. Please update.
+
+### Privacy
+- **Exports could contain the value of a cookie.** When a cookie gave a technology away, its value was kept as the evidence and written to JSON and Markdown exports. Values are no longer kept, and updating removes stored ones. **Check files you exported with an earlier version before you share them.**
+- **More secrets are masked:** passwords in fields such as `user[password]`, secrets inside JSON text, XML and GraphQL queries, and the codes in invitation and password reset links. Ordinary words such as "author" are no longer masked.
+- **An imported file can no longer add to or overwrite another site's records,** and a damaged one no longer breaks the dashboard.
+
+### Recording
+- **Recording no longer changes what a page can do.** "Deep behaviour watch" could break pages that call browser functions in unusual ways. Service workers and quoted character sets are handled as well.
+- **Copied code repeats the request as it was sent,** with its repeated parameters, its body and its long numbers. Different addresses are no longer folded into one, and HAR and OpenAPI files follow their format.
+
+### Tracker protection
+- **Trackers are blocked from the first request after Firefox starts.** Before, the restored tabs could reach some of them.
+- The popup stays with the site it shows. When the page moves to another site it starts again, so a button never acts on the wrong one. Each window has its own badge.
+- Requests that Firefox stopped or moved to https by itself are no longer counted as sent.
+
+### True statements
+- Companies that were never reached are not listed as hearing about your visit, and a moved file is no longer called "ad companies matching their IDs".
+- "Built with" no longer lists what other companies' servers run on, or the same technology under two names.
+- Sizes that a server does not tell are shown as not known instead of 0 B, and are not compared.
+- *Changes* ignores random values in a content security policy that are new on every load.
+- *Security* says "Not seen yet" when storage was never read, and says so when the page answered with an error.
+- *Speed* no longer blames a page for files loaded twice by "Record and reload", or for a missing icon that only the browser asked for.
+
+### Dashboard and settings
+- Menus stay inside the window, and keyboard focus stays where it was after an action.
+- The start page notices the first recorded site by itself.
+- Settings save only what you changed, so two open windows no longer undo each other, and numbers and addresses are checked.
+- Better support for high contrast themes.
+
 ## 0.6.0 — 2026-12-31
 
 ### New

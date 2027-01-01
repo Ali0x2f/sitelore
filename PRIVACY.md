@@ -1,6 +1,6 @@
 # SiteLore privacy policy
 
-_Last updated: 2026-12-31_
+_Last updated: 2027-01-01_
 
 SiteLore is a browser extension that records how websites you choose work (their requests, endpoints, JSON, cookies and storage) and keeps that information **on your device**. It has no server, no account and no telemetry. The developer receives nothing.
 
