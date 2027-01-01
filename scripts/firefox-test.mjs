@@ -236,7 +236,9 @@ browser.notifications.onClosed.addListener((id) => window.sentNotes.push({ close
     const rows = readRows(await ask('getRequests'), await ask('getPages'));
     return Object.fromEntries(rows.filter((r) => !r.cached && r.bytes != null).map((r) => [new URL(r.url).pathname, r.bytes]));
   })()`);
-  ok('response sizes are known', Object.entries(WEIGHTS).every(([p, n]) => weighed[p] === n), JSON.stringify({ expected: WEIGHTS, weighed }));
+  // Firefox up to 140 at least tells extensions a size that includes the headers (see transferSize in lib/util.js)
+  const withHeaders = await evaluate(extTab, `browser.runtime.getBrowserInfo().then((i) => parseInt(i.version, 10) <= 140)`) ? 400 : 0;
+  ok('response sizes are known', Object.entries(WEIGHTS).every(([p, n]) => weighed[p] >= n && weighed[p] <= n + withHeaders), JSON.stringify({ expected: WEIGHTS, weighed }));
 
   // GraphQL: observed operations, then introspection
   const g0 = await call('getGraphql', { origin: LOCAL });
