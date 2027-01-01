@@ -115,6 +115,7 @@ export const handlers = {
     await pipeline.flush();
     await kb.wipeSite(origin);
     forgetSite(origin);
+    browser.runtime.sendMessage({ type: 'siteWiped', origin }).catch(() => {}); // another dashboard may be showing it
     const muted = vulnMuted.includes(origin) ? ' Its vulnerability alerts stay muted, see Settings.' : '';
     // forgetting this quietly would let the trackers back in
     const choice = [...blockSites, ...blockExcept].includes(origin) ? ' Your choice about its trackers is kept, see Settings.' : '';
@@ -228,4 +229,5 @@ tech.status().catch(() => {});
 tech.startTabWatch();
 
 startCapture({ onRecord: (rec) => pipeline.ingest(rec).catch((e) => console.error('[sitelore] ingest', e)) });
+kb.cleanOldRequests().catch((e) => console.error('[sitelore] clean-up', e));
 console.log('[sitelore] background ready');

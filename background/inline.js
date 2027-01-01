@@ -5,7 +5,7 @@ import { isEnabled } from './settings.js';
 import { fingerprint } from '../lib/classify.js';
 import { templateUrl } from '../lib/template.js';
 import { tryParseJSON, safeUrl, truncate } from '../lib/util.js';
-import { redactUrl, redactString } from '../lib/redact.js';
+import { redactPage, redactUrl, redactString } from '../lib/redact.js';
 import { captureCookies } from './storage.js';
 
 export async function handlePageInfo({ page, inline, sender }) {
@@ -41,7 +41,7 @@ export async function handlePageInfo({ page, inline, sender }) {
   }
 
   // pages store: one record per (redacted) URL, small enough to keep
-  await kb.put('pages', {
+  await kb.put('pages', redactPage({
     url: redactUrl(page.url), template: pageTpl, origin, title: page.title, ts: page.ts,
     scripts: page.scripts, meta: page.meta, feeds: page.feeds,
     forms: (page.forms || []).map((f) => ({ ...f, action: redactUrl(f.action), fields: f.fields.map((x) => ({ ...x, value: x.value ? redactString(x.value) : undefined })) })),
@@ -50,7 +50,7 @@ export async function handlePageInfo({ page, inline, sender }) {
     dataUrls: page.dataUrls, inlineKinds: (inline || []).map((b) => b.kind), text: page.text,
     sizes: (Array.isArray(page.sizes) ? page.sizes : []).slice(0, 300).map(([url, n]) => [redactUrl(String(url)), Number(n) || 0]),
     security: page.security && { ...page.security, csp: (page.security.csp || []).map(redactString), integrity: (page.security.integrity || []).map(redactUrl), noIntegrity: (page.security.noIntegrity || []).map(redactUrl) },
-  });
+  }));
   captureCookies({ origin }).catch(() => {});
   return { inline: n };
 }
